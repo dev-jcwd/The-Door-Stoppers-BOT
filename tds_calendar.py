@@ -1060,11 +1060,102 @@ async def on_channel_message(message):
         pass
 
 
+
+# ---------------------------------------------------------------------
+# Slash commands: /calendar show, /calendar post, /calendar add
+# ---------------------------------------------------------------------
+def _parse_month(text, today):
+    t = (text or "").strip().lower()
+    if not t or t == "this":
+        return today.year, today.month
+    if t == "next":
+        return _shift(today.year, today.month, 1)
+    if t in ("last", "previous", "prev"):
+        return _shift(today.year, today.month, -1)
+    m = re.fullmatch(r"(\d{4})-(\d{1,2})", t)
+    if m and 1 <= int(m.group(2)) <= 12:
+        return int(m.group(1)), int(m.group(2))
+    m = re.fullmatch(r"([a-z]{3,9})(?:\s+(\d{4}))?", t)
+    if m and m.group(1)[:3] in _MONTHS:
+        return int(m.group(2) or today.year), _MONTHS[m.group(1)[:3]]
+    raise ValueError("Try a month like 2026-12, Dec, next or last.")
+
+
+def register_commands(bot):
+    try:
+        from discord import app_commands
+    except Exception:
+        return False
+    if getattr(bot, "calendar_commands_registered", False):
+        return True
+    bot.calendar_commands_registered = True
+    group = app_commands.Group(name="calendar", description="The Door Stoppers calendar")
+
+    @group.command(name="show", description="See the calendar. Only you can see it.")
+    @app_commands.describe(month="Optional: 2026-12, Dec, next or last")
+    async def show(interaction, month: str = ""):
+        c = await get_cal()
+        try:
+            y, m = _parse_month(month, today_date(c))
+        except ValueError as e:
+            await interaction.response.send_message(f"⚠️ {e}", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        embed, png, view = await build_month(c, y, m)
+        kw = {"file": discord.File(io.BytesIO(png), "calendar.png")} if png else {}
+        await interaction.followup.send(embed=embed, view=view, ephemeral=True, **kw)
+
+    @group.command(name="add", description="Add an event to the calendar.")
+    async def add(interaction):
+        c = await get_cal()
+        if not can_add(interaction.user, c):
+            await interaction.response.send_message("Only selected roles can add events here. Ask an admin.", ephemeral=True)
+            return
+        await interaction.response.send_modal(EventModal(None, ""))
+
+    @group.command(name="post", description="Admins: keep the calendar at the bottom of this channel.")
+    async def post(interaction):
+        p = interaction.user.guild_permissions
+        if not (p.administrator or p.manage_guild):
+            await interaction.response.send_message("Only admins can place the calendar.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        ok, msg = await set_channel(interaction.channel_id)
+        await interaction.followup.send(("✅ " if ok else "⚠️ ") + (f"The calendar now lives in <#{interaction.channel_id}>." if ok else msg), ephemeral=True)
+
+    @group.command(name="remove", description="Admins: take the calendar out of Discord. Events are kept.")
+    async def remove(interaction):
+        p = interaction.user.guild_permissions
+        if not (p.administrator or p.manage_guild):
+            await interaction.response.send_message("Only admins can do that.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        ok, msg = await set_channel("")
+        await interaction.followup.send(msg, ephemeral=True)
+
+    bot.tree.add_command(group)
+    return True
+
+
+async def sync_commands(bot):
+    """Make the slash commands show up right away in every server the bot is in."""
+    for g in list(bot.guilds):
+        try:
+            bot.tree.copy_global_to(guild=g)
+            await bot.tree.sync(guild=g)
+        except Exception as e:
+            print(f"Calendar: could not sync slash commands in {g.name}: {e}")
+
 async def start(bot):
     """Call once from on_ready."""
     if not hasattr(bot, "calendar_loop_started"):
         bot.calendar_loop_started = True
         bot.loop.create_task(calendar_loop())
+        try:
+            if register_commands(bot):
+                await sync_commands(bot)
+        except Exception as e:
+            print(f"Calendar slash commands unavailable: {e}")
     c = await get_cal()
     if _channel_id(c):
         schedule(False)
