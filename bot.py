@@ -1016,6 +1016,25 @@ async def on_ready():
     print(f'Logged in successfully as {bot.user.name}!')
 
 
+# --- !calendar: put the sticky calendar in this channel ---
+@bot.command(name="calendar", aliases=["cal"])
+@commands.has_permissions(manage_guild=True)
+async def calendar_cmd(ctx, action: str = ""):
+    if not tds_calendar:
+        await ctx.send("The calendar isn't installed (tds_calendar.py is missing).", delete_after=15)
+        return
+    if action.lower() in ("off", "remove"):
+        ok, msg = await tds_calendar.set_channel("")
+    else:
+        ok, msg = await tds_calendar.set_channel(ctx.channel.id)
+    try:
+        await ctx.message.delete()
+    except Exception:
+        pass
+    if not ok:
+        await ctx.send(f"⚠️ {msg}", delete_after=15)
+
+
 # --- Command to spawn the Merch Panel (content is edited on the web dashboard) ---
 @bot.command()
 @commands.has_permissions(administrator=True)
