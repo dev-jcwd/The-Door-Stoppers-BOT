@@ -777,12 +777,28 @@ class EventModal(discord.ui.Modal):
         except ValueError as e:
             await interaction.response.send_message(f"⚠️ {e}", ephemeral=True)
             return
-        await interaction.response.send_message(embed=event_embed(ev, saved=True), ephemeral=True)
+        await interaction.response.send_message(embed=event_embed(ev, saved=True), ephemeral=True, delete_after=180)
 
 
 # ---------------------------------------------------------------------
 # Button and select handling
 # ---------------------------------------------------------------------
+PRIVATE_TTL = 600  # private panels remove themselves after 10 minutes
+
+
+def _expire(fu, ids, ttl=PRIVATE_TTL):
+    """Delete private messages after ttl seconds (Discord lets the bot do this for 15 minutes)."""
+    async def run():
+        await asyncio.sleep(ttl)
+        for i in ids:
+            try:
+                await fu.delete_message(i)
+            except Exception:
+                pass
+        _eph_pair.pop(ids[0], None)
+    asyncio.ensure_future(run())
+
+
 _eph_pair = {}  # picture message id -> (webhook, id of the dates message) for private month views
 
 
@@ -797,7 +813,8 @@ async def _show(interaction, embed, view, png=None):
     else:
         await interaction.response.defer(ephemeral=True)
         kw = {"file": f} if f else {}
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True, **kw)
+        sent = await interaction.followup.send(embed=embed, view=view, ephemeral=True, wait=True, **kw)
+        _expire(interaction.followup, [sent.id])
 
 
 async def _send_pair(fu, c, y, m):
@@ -809,6 +826,7 @@ async def _send_pair(fu, c, y, m):
     if len(_eph_pair) > 300:
         _eph_pair.clear()
     _eph_pair[a.id] = (fu, b.id)
+    _expire(fu, [a.id, b.id])
 
 
 async def _show_month(interaction, c, y, m):
@@ -830,6 +848,7 @@ async def _show_month(interaction, c, y, m):
         if not done:
             b = await interaction.followup.send(content=text, view=vb, ephemeral=True, wait=True)
             _eph_pair[src.id] = (interaction.followup, b.id)
+            _expire(interaction.followup, [b.id], 540)
     else:
         await interaction.response.defer(ephemeral=True)
         await _send_pair(interaction.followup, c, y, m)
