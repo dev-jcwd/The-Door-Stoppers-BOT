@@ -616,8 +616,8 @@ def upcoming_lines(c, today, limit=8, days=60):
     return lines
 
 
-async def build_month(c, y, m, sticky=False):
-    """Returns (embed, png_bytes_or_None, view) for the month y-m."""
+async def build_month(c, y, m):
+    """Returns (embed, png_bytes_or_None, events_by_day) for the month y-m."""
     today = today_date(c)
     weeks = pycal.Calendar(firstweekday=6).monthdatescalendar(y, m)
     occ = occurrences(c, weeks[0][0], weeks[-1][-1])
@@ -651,50 +651,7 @@ async def build_month(c, y, m, sticky=False):
     if png:
         embed.set_image(url="attachment://calendar.png")
     embed.set_footer(text=f"{CAL_MARK} · always in sync with the website")
-    return embed, png, build_view(c, y, m, od)
-
-
-def build_view(c, y, m, od):
-    ym = _ym(y, m)
-    v = discord.ui.View(timeout=None)
-    py, pm = _shift(y, m, -1)
-    ny, nm = _shift(y, m, 1)
-    v.add_item(discord.ui.Button(label="◀", style=discord.ButtonStyle.secondary, custom_id=f"tds:cal:go:{_ym(py, pm)}", row=0))
-    v.add_item(discord.ui.Button(label="Today", style=discord.ButtonStyle.secondary, custom_id="tds:cal:go:today", row=0))
-    v.add_item(discord.ui.Button(label="▶", style=discord.ButtonStyle.secondary, custom_id=f"tds:cal:go:{_ym(ny, nm)}", row=0))
-    v.add_item(discord.ui.Button(label="Add event", emoji="➕", style=discord.ButtonStyle.success, custom_id="tds:cal:add:", row=0))
-    url = site_url()
-    if url:
-        v.add_item(discord.ui.Button(label="Website", style=discord.ButtonStyle.link, url=f"{url}/admin/calendar", row=0))
-    last = pycal.monthrange(y, m)[1]
-    today = today_date(c)
-
-    def opts(a, b):
-        out = []
-        for dn in range(a, b + 1):
-            dd = date(y, m, dn)
-            evs = od.get(dd.isoformat(), [])
-            label = f"{dd.strftime('%a')}, {dd.strftime('%b')} {dn}" + (" (today)" if dd == today else "")
-            desc = (f"{len(evs)} event{'s' if len(evs) != 1 else ''}: " + ", ".join(e["title"] for e in evs))[:100] if evs else "Nothing yet. Pick it to add an event."
-            out.append(discord.SelectOption(label=label, value=dd.isoformat(), description=desc, emoji="📌" if evs else None))
-        return out
-
-    v.add_item(discord.ui.Select(custom_id=f"tds:cal:pick:{ym}:1", placeholder=f"📆 Pick a date · {pycal.month_abbr[m]} 1–16", options=opts(1, 16), row=1))
-    v.add_item(discord.ui.Select(custom_id=f"tds:cal:pick:{ym}:2", placeholder=f"📆 Pick a date · {pycal.month_abbr[m]} 17–{last}", options=opts(17, last), row=2))
-    seen, evopts = set(), []
-    for o in sorted((o for lst in od.values() for o in lst), key=lambda o: (o["day"], o.get("start", ""))):
-        if o["id"] in seen or o["day"][:7] != ym:
-            continue
-        seen.add(o["id"])
-        evopts.append(discord.SelectOption(
-            label=f"{D(o['day']).day} {pycal.month_abbr[m]} · {o['title']}"[:100], value=o["id"],
-            description=(TYPE_BY_KEY[o["type"]]["name"] + " · " + ("All day" if o.get("all_day") else fmt_time(o["start"])))[:100],
-            emoji=TYPE_BY_KEY[o["type"]]["emoji"]))
-        if len(evopts) == 25:
-            break
-    if evopts:
-        v.add_item(discord.ui.Select(custom_id=f"tds:cal:ev:{ym}", placeholder="✏️ Open or edit an event", options=evopts, row=3))
-    return v
+    return embed, png, od
 
 
 def _event_options(od, ym, m):
@@ -729,7 +686,7 @@ def build_sticky_views(c, y, m, od):
     py, pm = _shift(y, m, -1)
     ny, nm = _shift(y, m, 1)
     a.add_item(discord.ui.Button(label="◀", style=discord.ButtonStyle.secondary, custom_id=f"tds:cal:go:{_ym(py, pm)}", row=0))
-    a.add_item(discord.ui.Button(label="Today", style=discord.ButtonStyle.secondary, custom_id="tds:cal:go:today", row=0))
+    a.add_item(discord.ui.Button(label="This month", style=discord.ButtonStyle.secondary, custom_id="tds:cal:go:today", row=0))
     a.add_item(discord.ui.Button(label="▶", style=discord.ButtonStyle.secondary, custom_id=f"tds:cal:go:{_ym(ny, nm)}", row=0))
     a.add_item(discord.ui.Button(label="Add event", emoji="➕", style=discord.ButtonStyle.success, custom_id="tds:cal:add:", row=0))
     url = site_url()
@@ -746,14 +703,17 @@ def build_sticky_views(c, y, m, od):
     return a, b
 
 
+async def build_pair(c, y, m):
+    """The month as two messages: picture + first 20 dates, then the remaining dates."""
+    embed, png, od = await build_month(c, y, m)
+    va, vb = build_sticky_views(c, y, m, od)
+    text = f"{CAL_MARK_B} · {pycal.month_name[m]} {y} · tap a date to add an event or see what's on · 🟢 today · 🔵 has events"
+    return embed, png, va, vb, text
+
+
 async def build_sticky(c):
     today = today_date(c)
-    embed, png, _ = await build_month(c, today.year, today.month)
-    weeks = pycal.Calendar(firstweekday=6).monthdatescalendar(today.year, today.month)
-    od = by_day(occurrences(c, weeks[0][0], weeks[-1][-1]))
-    a, b = build_sticky_views(c, today.year, today.month, od)
-    text = f"{CAL_MARK_B} · tap a date to add an event or see what's on · 🟢 today · 🔵 has events"
-    return embed, png, a, b, text
+    return await build_pair(c, today.year, today.month)
 
 
 def event_embed(ev, saved=False):
@@ -823,10 +783,15 @@ class EventModal(discord.ui.Modal):
 # ---------------------------------------------------------------------
 # Button and select handling
 # ---------------------------------------------------------------------
+_eph_pair = {}  # picture message id -> (webhook, id of the dates message) for private month views
+
+
 async def _show(interaction, embed, view, png=None):
-    is_eph = bool(interaction.message and interaction.message.flags.ephemeral)
+    """Private reply. Detail panels are edited in place; month views stay put and get a new panel."""
+    src = interaction.message
+    in_place = bool(src and src.flags.ephemeral and not _is_cal_message(src))
     f = discord.File(io.BytesIO(png), "calendar.png") if png else None
-    if is_eph:
+    if in_place:
         await interaction.response.defer()
         await interaction.edit_original_response(embed=embed, view=view, attachments=[f] if f else [])
     else:
@@ -835,9 +800,39 @@ async def _show(interaction, embed, view, png=None):
         await interaction.followup.send(embed=embed, view=view, ephemeral=True, **kw)
 
 
+async def _send_pair(fu, c, y, m):
+    """Send a private month view (picture message + dates message) through followup webhook fu."""
+    embed, png, va, vb, text = await build_pair(c, y, m)
+    kw = {"file": discord.File(io.BytesIO(png), "calendar.png")} if png else {}
+    a = await fu.send(embed=embed, view=va, ephemeral=True, wait=True, **kw)
+    b = await fu.send(content=text, view=vb, ephemeral=True, wait=True)
+    if len(_eph_pair) > 300:
+        _eph_pair.clear()
+    _eph_pair[a.id] = (fu, b.id)
+
+
 async def _show_month(interaction, c, y, m):
-    embed, png, view = await build_month(c, y, m)
-    await _show(interaction, embed, view, png)
+    src = interaction.message
+    if src and src.flags.ephemeral and _is_cal_message(src):
+        # moving around inside a private month view: update both messages in place
+        embed, png, va, vb, text = await build_pair(c, y, m)
+        await interaction.response.defer()
+        f = discord.File(io.BytesIO(png), "calendar.png") if png else None
+        await interaction.edit_original_response(embed=embed, view=va, attachments=[f] if f else [])
+        pair = _eph_pair.get(src.id)
+        done = False
+        if pair:
+            try:
+                await pair[0].edit_message(pair[1], content=text, view=vb)
+                done = True
+            except Exception:
+                done = False
+        if not done:
+            b = await interaction.followup.send(content=text, view=vb, ephemeral=True, wait=True)
+            _eph_pair[src.id] = (interaction.followup, b.id)
+    else:
+        await interaction.response.defer(ephemeral=True)
+        await _send_pair(interaction.followup, c, y, m)
 
 
 async def _show_day(interaction, c, iso):
@@ -849,7 +844,7 @@ async def _show_day(interaction, c, iso):
                       description="\n".join(lines) if lines else "Nothing planned for this day yet.")
     v = discord.ui.View(timeout=None)
     v.add_item(discord.ui.Button(label="Add event on this day", emoji="➕", style=discord.ButtonStyle.success, custom_id=f"tds:cal:add:{iso}", row=0))
-    v.add_item(discord.ui.Button(label="Back to month", style=discord.ButtonStyle.secondary, custom_id=f"tds:cal:go:{iso[:7]}", row=0))
+    v.add_item(discord.ui.Button(label="Close", style=discord.ButtonStyle.secondary, custom_id="tds:cal:close", row=0))
     seen = []
     for o in evs:
         if o["id"] not in [s["id"] for s in seen]:
@@ -882,7 +877,13 @@ async def handle_interaction(interaction, cid):
     c = await get_cal()
     today = today_date(c)
     values = (interaction.data or {}).get("values") or []
-    if action == "go":
+    if action == "close":
+        try:
+            await interaction.response.defer()
+            await interaction.delete_original_response()
+        except Exception:
+            pass
+    elif action == "go":
         if arg == "today" or not re.fullmatch(r"\d{4}-\d{2}", arg):
             y, m = today.year, today.month
         else:
@@ -1181,9 +1182,7 @@ def register_commands(bot):
             await interaction.response.send_message(f"⚠️ {e}", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        embed, png, view = await build_month(c, y, m)
-        kw = {"file": discord.File(io.BytesIO(png), "calendar.png")} if png else {}
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True, **kw)
+        await _send_pair(interaction.followup, c, y, m)
 
     @group.command(name="add", description="Add an event to the calendar.")
     async def add(interaction):
