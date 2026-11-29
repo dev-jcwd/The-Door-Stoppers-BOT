@@ -55,6 +55,7 @@ TYPES = [
 TYPE_BY_KEY = {t["key"]: t for t in TYPES}
 REPEATS = ("none", "weekly", "monthly", "yearly")
 CAL_MARK = "📅 Calendar"
+CAL_MARK_B = "-# 📅 Calendar dates"
 MAX_EVENTS = 800
 TZ_CHOICES = ["Asia/Manila", "Asia/Singapore", "Asia/Tokyo", "Asia/Dubai", "Europe/London", "America/New_York",
               "America/Chicago", "America/Los_Angeles", "Australia/Sydney", "UTC"]
@@ -62,6 +63,7 @@ TZ_CHOICES = ["Asia/Manila", "Asia/Singapore", "Asia/Tokyo", "Asia/Dubai", "Euro
 DEFAULTS = {
     "channel_id": "",
     "message_id": "",
+    "message2_id": "",
     "rev": 1,
     "tz": "Asia/Manila",
     "who": "everyone",          # everyone | roles
@@ -695,6 +697,65 @@ def build_view(c, y, m, od):
     return v
 
 
+def _event_options(od, ym, m):
+    seen, out = set(), []
+    for o in sorted((o for lst in od.values() for o in lst), key=lambda o: (o["day"], o.get("start", ""))):
+        if o["id"] in seen or o["day"][:7] != ym:
+            continue
+        seen.add(o["id"])
+        out.append(discord.SelectOption(
+            label=f"{D(o['day']).day} {pycal.month_abbr[m]} · {o['title']}"[:100], value=o["id"],
+            description=(TYPE_BY_KEY[o["type"]]["name"] + " · " + ("All day" if o.get("all_day") else fmt_time(o["start"])))[:100],
+            emoji=TYPE_BY_KEY[o["type"]]["emoji"]))
+        if len(out) == 25:
+            break
+    return out
+
+
+def _date_button(y, m, dn, od, today, row):
+    dd = date(y, m, dn)
+    has = bool(od.get(dd.isoformat()))
+    style = discord.ButtonStyle.success if dd == today else (discord.ButtonStyle.primary if has else discord.ButtonStyle.secondary)
+    return discord.ui.Button(label=f"{dd.strftime('%a')} {dn}", style=style, custom_id=f"tds:cal:day:{dd.isoformat()}", row=row)
+
+
+def build_sticky_views(c, y, m, od):
+    """The sticky calendar is two messages: the picture with the first 20 dates, then the remaining dates.
+    Discord allows 25 buttons per message, so a month needs two. Pressing a date opens the add-event popup."""
+    ym = _ym(y, m)
+    today = today_date(c)
+    last = pycal.monthrange(y, m)[1]
+    a = discord.ui.View(timeout=None)
+    py, pm = _shift(y, m, -1)
+    ny, nm = _shift(y, m, 1)
+    a.add_item(discord.ui.Button(label="◀", style=discord.ButtonStyle.secondary, custom_id=f"tds:cal:go:{_ym(py, pm)}", row=0))
+    a.add_item(discord.ui.Button(label="Today", style=discord.ButtonStyle.secondary, custom_id="tds:cal:go:today", row=0))
+    a.add_item(discord.ui.Button(label="▶", style=discord.ButtonStyle.secondary, custom_id=f"tds:cal:go:{_ym(ny, nm)}", row=0))
+    a.add_item(discord.ui.Button(label="Add event", emoji="➕", style=discord.ButtonStyle.success, custom_id="tds:cal:add:", row=0))
+    url = site_url()
+    if url:
+        a.add_item(discord.ui.Button(label="Website", style=discord.ButtonStyle.link, url=f"{url}/admin/calendar", row=0))
+    for i, dn in enumerate(range(1, 21)):
+        a.add_item(_date_button(y, m, dn, od, today, 1 + i // 5))
+    b = discord.ui.View(timeout=None)
+    for i, dn in enumerate(range(21, last + 1)):
+        b.add_item(_date_button(y, m, dn, od, today, i // 5))
+    evopts = _event_options(od, ym, m)
+    if evopts:
+        b.add_item(discord.ui.Select(custom_id=f"tds:cal:ev:{ym}", placeholder="✏️ Open or edit an event", options=evopts, row=3))
+    return a, b
+
+
+async def build_sticky(c):
+    today = today_date(c)
+    embed, png, _ = await build_month(c, today.year, today.month)
+    weeks = pycal.Calendar(firstweekday=6).monthdatescalendar(today.year, today.month)
+    od = by_day(occurrences(c, weeks[0][0], weeks[-1][-1]))
+    a, b = build_sticky_views(c, today.year, today.month, od)
+    text = f"{CAL_MARK_B} · tap a date to add an event or see what's on · 🟢 today · 🔵 has events"
+    return embed, png, a, b, text
+
+
 def event_embed(ev, saved=False):
     ty = TYPE_BY_KEY.get(ev.get("type"), TYPE_BY_KEY["other"])
     e = discord.Embed(title=("✅ Saved · " if saved else "") + ev["title"], color=int(ty["color"].lstrip("#"), 16))
@@ -713,7 +774,10 @@ def event_embed(ev, saved=False):
 
 class EventModal(discord.ui.Modal):
     def __init__(self, ev=None, default_date=""):
-        super().__init__(title="Edit event" if ev else "Add an event", custom_id=f"tds:calm:{uuid.uuid4().hex[:8]}")
+        ttl = "Edit event" if ev else "Add an event"
+        if not ev and valid_date(default_date or ""):
+            ttl = f"New event · {fmt_day(D(default_date))}"
+        super().__init__(title=ttl[:45], custom_id=f"tds:calm:{uuid.uuid4().hex[:8]}")
         self.ev = ev
         tt = ""
         if ev and not ev.get("all_day"):
@@ -829,6 +893,13 @@ async def handle_interaction(interaction, cid):
             await interaction.response.send_message("Only selected roles can add events here. Ask an admin.", ephemeral=True)
             return
         await interaction.response.send_modal(EventModal(None, arg if valid_date(arg) else ""))
+    elif action == "day" and valid_date(arg):
+        if occurrences(c, D(arg), D(arg)):
+            await _show_day(interaction, c, arg)
+        elif can_add(interaction.user, c):
+            await interaction.response.send_modal(EventModal(None, arg))
+        else:
+            await interaction.response.send_message("Only selected roles can add events here. Ask an admin.", ephemeral=True)
     elif action == "pick" and values and valid_date(values[0]):
         await _show_day(interaction, c, values[0])
         if not (interaction.message and interaction.message.flags.ephemeral):
@@ -869,7 +940,11 @@ async def handle_interaction(interaction, cid):
 # Keeping the channel's sticky calendar up to date
 # ---------------------------------------------------------------------
 def _is_cal_message(m):
-    return B.bot.user and m.author.id == B.bot.user.id and any(e.footer and (e.footer.text or "").startswith(CAL_MARK) for e in m.embeds)
+    if not (B.bot.user and m.author.id == B.bot.user.id):
+        return False
+    if (m.content or "").startswith(CAL_MARK_B):
+        return True
+    return any(e.footer and (e.footer.text or "").startswith(CAL_MARK) for e in m.embeds)
 
 
 def schedule(repost=False):
@@ -913,37 +988,41 @@ async def refresh(repost=False, force=False):
     if not ch:
         return (False, "I can't see that channel.")
     async with _lock:
-        today = today_date(c)
-        embed, png, view = await build_month(c, today.year, today.month, sticky=True)
+        embed, png, va, vb, text = await build_sticky(c)
 
         def file():
             return discord.File(io.BytesIO(png), "calendar.png") if png else None
 
-        msg = None
-        if c.get("message_id") and not force:
-            try:
-                msg = await ch.fetch_message(int(c["message_id"]))
-            except Exception:
-                msg = None
+        async def fetch(key):
+            if c.get(key) and not force:
+                try:
+                    return await ch.fetch_message(int(c[key]))
+                except Exception:
+                    return None
+            return None
+
+        ma, mb = await fetch("message_id"), await fetch("message2_id")
         recent = [m async for m in ch.history(limit=1)]
-        at_bottom = bool(msg and recent and recent[0].id == msg.id)
-        if msg and (at_bottom or not repost):
+        at_bottom = bool(mb and recent and recent[0].id == mb.id)
+        if ma and mb and (at_bottom or not repost):
             try:
                 kw = {"attachments": [file()]} if png else {}
-                await msg.edit(embed=embed, view=view, **kw)
+                await ma.edit(embed=embed, view=va, **kw)
+                await mb.edit(content=text, view=vb)
                 return (True, "Calendar updated.")
             except Exception as e:
                 print(f"Calendar edit failed, posting a new one: {e}")
-        old = [m async for m in ch.history(limit=30) if _is_cal_message(m)]
+        old = [m async for m in ch.history(limit=40) if _is_cal_message(m)]
         kw = {"file": file()} if png else {}
-        new = await ch.send(embed=embed, view=view, silent=True, **kw)
+        new_a = await ch.send(embed=embed, view=va, silent=True, **kw)
+        new_b = await ch.send(content=text, view=vb, silent=True)
         for m in old:
             try:
                 await m.delete()
             except Exception:
                 pass
-        if c.get("message_id") != str(new.id):
-            c["message_id"] = str(new.id)
+        if c.get("message_id") != str(new_a.id) or c.get("message2_id") != str(new_b.id):
+            c["message_id"], c["message2_id"] = str(new_a.id), str(new_b.id)
             await B.save_config()
         return (True, "Calendar posted.")
 
@@ -964,6 +1043,7 @@ async def set_channel(channel_id):
                         pass
     c["channel_id"] = str(new) if new else ""
     c["message_id"] = ""
+    c["message2_id"] = ""
     await B.save_config()
     if new:
         return await refresh(force=True)
