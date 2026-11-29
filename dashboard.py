@@ -34,6 +34,12 @@ from jinja2 import ChoiceLoader, DictLoader
 
 import dashboard_ui
 
+try:
+    import tds_calendar as CAL
+except Exception as _e:  # the calendar is optional
+    CAL = None
+    print(f"Calendar page disabled: {_e}")
+
 bp = Blueprint("dash", __name__)
 B = None  # the bot module (set in register)
 
@@ -50,6 +56,7 @@ API = "https://discord.com/api/v10"
 
 NAV = [
     ("overview", "/admin", "Home", "home"),
+    ("calendar", "/admin/calendar", "Calendar", "calendar"),
     ("merch", "/admin/merch", "Merch panel", "merch"),
     ("stickies", "/admin/stickies", "Sticky messages", "pin"),
     ("send", "/admin/send", "Send a message", "send"),
@@ -57,7 +64,7 @@ NAV = [
     ("notifications", "/admin/notifications", "Notifications", "bell"),
     ("bot", "/admin/bot", "Bot profile", "bot"),
 ]
-ASSET_V = hashlib.md5((dashboard_ui.CSS + dashboard_ui.JS).encode("utf-8")).hexdigest()[:8]
+ASSET_V = hashlib.md5((dashboard_ui.CSS + dashboard_ui.JS + dashboard_ui.CAL_CSS + dashboard_ui.CAL_JS).encode("utf-8")).hexdigest()[:8]
 
 
 # ---------------------------------------------------------------------
@@ -66,6 +73,8 @@ ASSET_V = hashlib.md5((dashboard_ui.CSS + dashboard_ui.JS).encode("utf-8")).hexd
 def register(app, bot_module):
     global B
     B = bot_module
+    if CAL is not None:
+        CAL.init(bot_module)
     app.secret_key = SESSION_SECRET or secrets.token_hex(32)
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True,
@@ -245,6 +254,7 @@ def page(template, **ctx):
     except Exception:
         bot_avatar, bot_name = "", "Bot"
     boot = {"bot_avatar": bot_avatar, "bot_name": bot_name, "csrf": session.get("csrf", "")}
+    boot.update(ctx.get("boot_extra") or {})
     m = ctx.get("m")
     if m:
         boot["products"] = [{"label": p.get("label", ""), "style": p.get("style", "primary")} for p in m.get("products", [])]
@@ -319,6 +329,125 @@ def asset_css():
 def asset_js():
     return Response(dashboard_ui.JS, mimetype="application/javascript", headers={"Cache-Control": "public, max-age=3600"})
 
+
+@bp.route("/admin/assets/cal.css")
+def asset_cal_css():
+    return Response(dashboard_ui.CAL_CSS, mimetype="text/css", headers={"Cache-Control": "public, max-age=3600"})
+
+@bp.route("/admin/assets/cal.js")
+def asset_cal_js():
+    return Response(dashboard_ui.CAL_JS, mimetype="application/javascript", headers={"Cache-Control": "public, max-age=3600"})
+
+
+# ---------------------------------------------------------------------
+# Calendar
+# ---------------------------------------------------------------------
+REMINDER_CHOICES = [(0, "Don't remind"), (10, "10 minutes before"), (15, "15 minutes before"), (30, "30 minutes before"),
+                    (60, "1 hour before"), (120, "2 hours before"), (1440, "1 day before")]
+
+def _cal_off():
+    if CAL is None:
+        return ("The calendar module (tds_calendar.py) isn't installed next to bot.py.", 503)
+    return None
+
+@bp.route("/admin/calendar")
+@guard
+def calendar_page():
+    off = _cal_off()
+    if off:
+        return off
+
+    async def data():
+        c = await CAL.get_cal()
+        cid = CAL.channel_id_now(await B.get_config())
+        ch = await B._resolve_channel(cid) if cid else None
+        now = CAL.now_local(c)
+        return {"name": ch.name if ch else "", "today": now.date().isoformat(), "now_min": now.hour * 60 + now.minute}
+    d = run_on_bot(data())
+    boot = {"cal": {"types": CAL.TYPES, "today": d["today"], "channel": d["name"], "nowMin": d["now_min"]}}
+    return page("calendar.html", active="calendar", types=CAL.TYPES, cal_channel=d["name"], boot_extra=boot)
+
+@bp.route("/admin/calendar/api/events")
+@guard_json
+def calendar_api_events():
+    off = _cal_off()
+    if off:
+        return jsonify(ok=False, error="Calendar isn't installed."), 503
+    start, end = request.args.get("start", ""), request.args.get("end", "")
+    if not (CAL.valid_date(start) and CAL.valid_date(end)):
+        return jsonify(ok=False, error="Bad date range."), 400
+    return jsonify(run_on_bot(CAL.api_events(start, end)))
+
+@bp.route("/admin/calendar/api/rev")
+@guard_json
+def calendar_api_rev():
+    return jsonify(run_on_bot(CAL.api_rev()))
+
+@bp.route("/admin/calendar/api/save", methods=["POST"])
+@guard_json
+def calendar_api_save():
+    data = request.get_json(silent=True) or {}
+    eid = str(data.get("id") or "")
+    try:
+        if eid:
+            ev = run_on_bot(CAL.update_event(eid, data))
+        else:
+            ev = run_on_bot(CAL.add_event(data, session.get("uid", ""), session.get("name", "")))
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+    except Exception as e:
+        return jsonify(ok=False, error=f"Something went wrong: {e}"), 500
+    return jsonify(ok=True, event=ev)
+
+@bp.route("/admin/calendar/api/delete", methods=["POST"])
+@guard_json
+def calendar_api_delete():
+    data = request.get_json(silent=True) or {}
+    try:
+        gone = run_on_bot(CAL.delete_event(str(data.get("id") or "")))
+    except Exception as e:
+        return jsonify(ok=False, error=f"Something went wrong: {e}"), 500
+    return jsonify(ok=bool(gone), error="" if gone else "That event was already deleted.")
+
+@bp.route("/admin/calendar/settings")
+@guard
+def calendar_settings_page():
+    off = _cal_off()
+    if off:
+        return off
+    g = primary_guild()
+    c = run_on_bot(CAL.get_cal())
+    return page("calendar_settings.html", active="calendar", c=c, channels=channel_options(g), channel_id=str(c.get("channel_id") or ""),
+                roles=role_options(g), pil=CAL.HAVE_PIL, reminders=REMINDER_CHOICES, zones=CAL.TZ_CHOICES)
+
+@bp.route("/admin/calendar/settings", methods=["POST"])
+@guard
+def calendar_settings_save():
+    async def act():
+        await CAL.save_settings(request.form)
+        return (True, "Calendar settings saved.")
+    return back(bot_call(act()), "/admin/calendar/settings")
+
+@bp.route("/admin/calendar/channel", methods=["POST"])
+@guard
+def calendar_channel():
+    cid = request.form.get("channel", "")
+
+    async def act():
+        if cid:
+            ch = await B._resolve_channel(int(cid)) if cid.isdigit() else None
+            if not ch or ch.guild != primary_guild():
+                return (False, "Pick a channel from the list.")
+        ok, msg = await CAL.set_channel(cid)
+        return (ok, ("Calendar is live in #" + ch.name + ". It stays at the bottom and posts silently." if cid and ok else msg))
+    return back(bot_call(act()), "/admin/calendar/settings")
+
+@bp.route("/admin/calendar/repost", methods=["POST"])
+@guard
+def calendar_repost():
+    async def act():
+        return await CAL.refresh(repost=True, force=True)
+    return back(bot_call(act()), "/admin/calendar/settings")
 
 # ---------------------------------------------------------------------
 # Home
