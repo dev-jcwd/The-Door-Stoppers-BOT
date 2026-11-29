@@ -903,6 +903,8 @@ async def on_interaction(interaction):
             await archive_and_close_ticket(interaction, interaction.channel, user_cancelled=True)
         elif cid == "tds:close":
             await handle_close(interaction)
+        elif cid.startswith("tds:cal:") and tds_calendar:
+            await tds_calendar.handle_interaction(interaction, cid)
     except Exception as e:
         print(f"Interaction error ({original}): {e}")
         await _reply_ephemeral(interaction, "Something went wrong. Please try again or ping an admin.")
@@ -995,6 +997,9 @@ async def on_ready():
     for sticky in cfg["stickies"]:
         if sticky.get("enabled", True):
             schedule_sticky(int(sticky["channel_id"]))
+
+    if tds_calendar:
+        await tds_calendar.start(bot)
 
     if not hasattr(bot, "spotify_loop_started"):
         bot.spotify_loop_started = True
@@ -1110,6 +1115,8 @@ class ConfirmView(discord.ui.View):
 
 @bot.event
 async def on_message(message):
+    if tds_calendar:
+        await tds_calendar.on_channel_message(message)
     if message.guild and message.author.id != bot.user.id and message.channel.id in STICKY_CHANNELS:
         schedule_sticky(message.channel.id)
 
@@ -1821,6 +1828,13 @@ async def feed_check(ctx):
 
 
 # --- Admin web dashboard (Discord login). Needs dashboard.py and dashboard_ui.py next to this file ---
+try:
+    import tds_calendar
+    tds_calendar.init(sys.modules[__name__])
+except Exception as e:
+    tds_calendar = None
+    print(f"Calendar could not start: {e}")
+
 try:
     import dashboard
     dashboard.register(app, sys.modules[__name__])
