@@ -40,6 +40,12 @@ except Exception as _e:  # the calendar is optional
     CAL = None
     print(f"Calendar page disabled: {_e}")
 
+try:
+    import tds_shop as SHOP
+except Exception as _e:  # the shop is optional
+    SHOP = None
+    print(f"Shop disabled: {_e}")
+
 bp = Blueprint("dash", __name__)
 B = None  # the bot module (set in register)
 
@@ -57,6 +63,7 @@ API = "https://discord.com/api/v10"
 NAV = [
     ("overview", "/admin", "Home", "home"),
     ("calendar", "/admin/calendar", "Calendar", "calendar"),
+    ("shop", "/admin/shop", "Shop", "shop"),
     ("merch", "/admin/merch", "Merch panel", "merch"),
     ("stickies", "/admin/stickies", "Sticky messages", "pin"),
     ("send", "/admin/send", "Send a message", "send"),
@@ -85,10 +92,17 @@ def register(app, bot_module):
     )
     app.jinja_env.loader = ChoiceLoader([DictLoader(dashboard_ui.TEMPLATES), app.jinja_env.loader])
     app.register_blueprint(bp)
+    if SHOP is not None:
+        try:
+            SHOP.register(app, bot_module)
+        except Exception as e:
+            print(f"Shop could not start: {e}")
 
 
 @bp.after_app_request
 def _headers(resp):
+    if request.path.startswith("/shop") or request.path == "/robots.txt":
+        return resp
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -476,6 +490,8 @@ async def _overview_data():
              "hint": "Add ASSET_CHANNEL_ID (a private channel) in Render to upload images here.", "href": "/admin/merch?tab=products"},
             {"ok": bool(await B._resolve_channel(default_chan)), "label": "Notification channel",
              "hint": "Pick where feed alerts are posted.", "href": "/admin/notifications"},
+            {"ok": bool(SHOP is not None and SHOP.mail_ready()), "label": "Shop emails (Gmail)",
+             "hint": "Add the four GMAIL_ settings in Render so buyers get order emails.", "href": "/admin/shop?tab=settings"},
         ],
     }
 
