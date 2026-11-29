@@ -517,6 +517,443 @@ JS = r'''(function () {
 })();
 '''
 
+CAL_CSS = r'''.cal-app{display:grid;grid-template-columns:244px minmax(0,1fr);gap:26px;align-items:start;position:relative}
+.cal-side{position:sticky;top:18px;display:flex;flex-direction:column;gap:22px}
+.cal-create{justify-content:flex-start;padding:14px 22px;border-radius:30px;font-size:15px;box-shadow:0 3px 8px -2px rgba(201,138,18,.5)}
+.cal-create .ic{width:20px;height:20px}
+.mini{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 10px}
+.mini-h{display:flex;justify-content:space-between;align-items:center;padding:0 6px 8px;font-size:14px}
+.mini-h button{background:none;border:0;font-size:20px;line-height:1;cursor:pointer;width:26px;height:26px;border-radius:50%;color:var(--dim)}
+.mini-h button:hover{background:var(--soft);color:var(--ink)}
+.mini-g{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.mini-g i{font-style:normal;font-size:11px;color:var(--dim);font-weight:700;padding:3px 0}
+.mini-g button{border:0;background:none;height:28px;border-radius:50%;font-size:12.5px;cursor:pointer;color:var(--ink)}
+.mini-g button:hover{background:var(--soft)}
+.mini-g button.o{color:#A59DB4}
+.mini-g button.w{background:#F3EEFA;border-radius:6px}
+.mini-g button.s{background:#EFE9F8;font-weight:700}
+.mini-g button.t{background:var(--brass);color:var(--brassInk);font-weight:800}
+.cal-types h3{font:700 14px var(--display);margin-bottom:8px}
+.tcheck{display:flex;align-items:center;gap:10px;padding:5px 2px;cursor:pointer;font-size:14px}
+.tcheck input{position:absolute;opacity:0}
+.tcheck i{width:18px;height:18px;border-radius:5px;border:2px solid var(--c);flex:none;transition:background .15s}
+.tcheck input:checked+i{background:var(--c)}
+.tcheck input:focus-visible+i{outline:3px solid #C9B8F0;outline-offset:2px}
+.cal-sync{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;padding:9px 12px;border-radius:12px;background:#E7F5EE;color:#14543A}
+.cal-sync i{width:9px;height:9px;border-radius:50%;background:#23855A;flex:none}
+.cal-sync.bad{background:#FDECEE;color:#8A2330}.cal-sync.bad i{background:var(--bad)}
+.cal-set{display:flex;gap:9px;align-items:center;font-weight:600;font-size:14px;text-decoration:none;color:var(--dim)}.cal-set:hover{color:var(--ink)}
+.cal-keys{font-size:12px;color:var(--dim);margin:0;line-height:1.9}
+kbd{font:600 11px var(--body);background:#fff;border:1px solid var(--lineStrong);border-bottom-width:2px;border-radius:5px;padding:1px 6px;margin:0 2px}
+.cal-main{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;min-width:0}
+.cal-bar{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.cal-bar h2{font:700 24px var(--display);margin:0 auto 0 10px;letter-spacing:-.02em}
+.nav-b{width:34px;height:34px;border-radius:50%;border:0;background:none;font-size:24px;line-height:1;cursor:pointer;color:var(--dim)}
+.nav-b:hover{background:var(--soft);color:var(--ink)}
+.seg{display:flex;border:1px solid var(--lineStrong);border-radius:10px;overflow:hidden}
+.seg button{background:#fff;border:0;padding:8px 16px;font-weight:700;font-size:14px;cursor:pointer;color:var(--dim)}
+.seg button+button{border-left:1px solid var(--lineStrong)}
+.seg button.on{background:#2C2439;color:#fff}
+/* month */
+.mg-h{display:grid;grid-template-columns:repeat(7,1fr);border-bottom:1px solid var(--line)}
+.mg-h div{text-align:center;font-size:11.5px;font-weight:700;color:var(--dim);padding:9px 0;letter-spacing:.06em}
+.mg-b{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(126px,auto)}
+.mc{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:5px 5px 4px;cursor:pointer;min-width:0;transition:background .12s}
+.mc:nth-child(7n){border-right:0}
+.mc:hover{background:#FBFAFD}.mc:focus-visible{outline:3px solid #C9B8F0;outline-offset:-3px}
+.mc.out{background:#F8F9FA}.mc.out .mn span{color:#9AA0A6}
+.mn{text-align:center;margin-bottom:3px}
+.mn span{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 7px;border-radius:13px;font-size:13px;font-weight:600;color:#3C4043}
+.mc.today .mn span{background:var(--brass);color:var(--brassInk);font-weight:800}
+.chip-ev{display:flex;align-items:center;gap:5px;width:100%;border:0;border-radius:6px;padding:3px 7px;margin-bottom:3px;font-size:12.5px;text-align:left;cursor:pointer;overflow:hidden;white-space:nowrap;line-height:1.35}
+.chip-ev span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.chip-ev.allday{background:var(--c);color:var(--ink,#fff);font-weight:700}
+.chip-ev.timed{background:color-mix(in srgb,var(--c) 16%,#fff);color:#1A1521;border-left:4px solid var(--c);padding-left:5px}
+.chip-ev.timed b{font-weight:700;flex:none}
+.chip-ev:hover{filter:brightness(.95)}.chip-ev:focus-visible{outline:3px solid #C9B8F0}
+.more{background:none;border:0;font-size:12px;font-weight:700;color:#5F6368;cursor:pointer;padding:2px 6px;border-radius:5px}.more:hover{background:var(--soft)}
+/* week */
+.wk-h,.wk-ad{display:grid;grid-template-columns:56px repeat(7,minmax(0,1fr))}
+.wk-h{border-bottom:1px solid var(--line)}
+.wd{text-align:center;padding:8px 0}
+.wd small{display:block;font-size:11px;font-weight:700;color:var(--dim);letter-spacing:.06em}
+.wd b{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;font:600 22px var(--body);margin-top:2px}
+.wd.today b{background:var(--brass);color:var(--brassInk)}.wd.today small{color:var(--brassDeep)}
+.wk-ad{border-bottom:1px solid var(--line);min-height:34px}
+.wk-ad .gut{font-size:11px;color:var(--dim);display:flex;align-items:flex-end;padding:0 8px 6px 0;justify-content:flex-end}
+.wa{border-left:1px solid var(--line);padding:3px;cursor:pointer;min-height:34px}
+.wk-sc{max-height:660px;overflow-y:auto}
+.wk-g{position:relative;display:grid;grid-template-columns:56px repeat(7,minmax(0,1fr));height:calc(24*var(--hh))}
+.wk-g .gut{position:relative}
+.hl{position:absolute;left:0;right:0}.hl span{position:absolute;right:8px;top:-8px;font-size:11px;color:var(--dim);white-space:nowrap}
+.wc{position:relative;border-left:1px solid var(--line);cursor:pointer;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--hh) - 1px),var(--line) calc(var(--hh) - 1px),var(--line) var(--hh))}
+.wc.today{background-color:#FFFBF0}
+.we{position:absolute;border:0;border-left:4px solid var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 18%,#fff);color:#1A1521;text-align:left;padding:3px 6px;font-size:12px;cursor:pointer;overflow:hidden;line-height:1.3}
+.we b{display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.we span{color:#4B4558;font-size:11px}
+.we:hover{filter:brightness(.95)}
+.now{position:absolute;height:2px;background:var(--bad);z-index:3;pointer-events:none}
+.now::before{content:"";position:absolute;left:-5px;top:-4px;width:10px;height:10px;border-radius:50%;background:var(--bad)}
+.cal-flash{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);background:#2C2439;color:#fff;padding:12px 20px;border-radius:12px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:50}
+.cal-flash.show{opacity:1;transform:translate(-50%,0)}.cal-flash.bad{background:var(--bad)}
+/* dialogs */
+.cdlg{border:0;border-radius:18px;padding:0;width:min(520px,94vw);box-shadow:0 30px 80px -20px rgba(26,21,33,.6);color:var(--ink);overflow:hidden}
+.cdlg.small{width:min(420px,94vw)}
+.cdlg::backdrop{background:rgba(26,21,33,.55)}
+.cdlg form,.cdlg>div{padding:0 26px}
+.cd-top{display:flex;justify-content:space-between;align-items:center;padding:18px 26px 4px}
+.cd-top h2{font-size:18px}.cd-top .x{background:none;border:0;font-size:26px;line-height:1;cursor:pointer;color:var(--dim);width:34px;height:34px;border-radius:50%}.cd-top .x:hover{background:var(--soft)}
+.cdlg form{padding:0 0 18px}.cdlg form>*:not(.cd-top){margin-left:26px;margin-right:26px}
+.cd-title{width:calc(100% - 52px);border:0;border-bottom:2px solid var(--lineStrong);border-radius:0;font:600 24px var(--display);padding:6px 0;margin-top:4px;outline:0;background:none}
+.cd-title:focus{border-bottom-color:var(--brass)}
+.cd-types{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+.ty{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:20px;border:1px solid var(--lineStrong);background:#fff;font-size:13px;font-weight:600;cursor:pointer}
+.ty i{width:12px;height:12px;border-radius:4px;background:var(--c)}
+.ty.on{background:color-mix(in srgb,var(--c) 18%,#fff);border-color:var(--c)}
+.cd-row{display:flex;gap:14px;margin-top:14px;align-items:flex-end;flex-wrap:wrap}
+.cd-row[hidden]{display:none}
+.cdlg label{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;color:var(--dim);flex:1 1 150px}
+.cdlg label input,.cdlg label select,.cdlg label textarea{font-weight:500;color:var(--ink);font-size:15px}
+.cd-full{margin-top:14px}
+.cd-chk{flex:0 0 auto!important;flex-direction:row!important;align-items:center;gap:8px!important;padding-bottom:11px;color:var(--ink)!important;font-size:14px!important}
+.cd-chk input{width:18px;height:18px}
+.cd-foot{display:flex;align-items:center;gap:10px;margin-top:18px}.grow{flex:1}
+.cd-by,.cd-note{font-size:12.5px;color:var(--dim)}.cd-note{margin-top:10px;margin-bottom:0}
+.cd-err{color:var(--bad);font-weight:600;font-size:13.5px;margin:10px 26px 0;min-height:0}
+.cd-err:empty{display:none}
+.dl-row{margin-top:8px}.dl-row .chip-ev{font-size:14px;padding:8px 10px}
+#day-list{padding-top:8px}.cdlg.small .cd-foot{padding:14px 26px 20px;margin:0}
+.cal-app .sheet{margin:0}
+@media (max-width:1060px){.cal-app{grid-template-columns:1fr}.cal-side{position:static;flex-direction:row;flex-wrap:wrap;align-items:flex-start}.mini{display:none}.cal-keys{display:none}}
+@media (max-width:640px){.mg-b{grid-auto-rows:minmax(92px,auto)}.chip-ev.timed b{display:none}.chip-ev{font-size:11px;padding:2px 4px}.cal-bar h2{font-size:19px;order:5;width:100%;margin:6px 0 0}.wd b{width:32px;height:32px;font-size:17px}}
+@media (prefers-reduced-motion:reduce){.cal-flash{transition:none}}
+.cdlg [hidden],.cal-app [hidden]{display:none!important}
+'''
+
+CAL_JS = r'''(function () {
+  "use strict";
+  var root = document.getElementById("cal");
+  if (!root) return;
+  var BOOT = {};
+  try { BOOT = JSON.parse(document.getElementById("boot").textContent); } catch (e) {}
+  var CB = BOOT.cal || {};
+  var TYPES = CB.types || [];
+  var TYPE = {}; TYPES.forEach(function (t) { TYPE[t.key] = t; });
+  var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  var DOW = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  var HOUR_H = 52;
+  var state = { view: localStorage.getItem("calView") || "month", cur: null, events: [], hidden: {}, rev: null, today: CB.today, busy: false };
+  try { state.hidden = JSON.parse(localStorage.getItem("calHidden") || "{}"); } catch (e) {}
+
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function iso(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function parse(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function sow(d) { return addDays(d, -d.getDay()); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function t12(t) { var p = t.split(":"), h = +p[0]; return (h % 12 || 12) + ":" + p[1] + " " + (h < 12 ? "AM" : "PM"); }
+  function t12s(t) { var p = t.split(":"), h = +p[0]; return (h % 12 || 12) + (p[1] === "00" ? "" : ":" + p[1]) + (h < 12 ? "a" : "p"); }
+  function $(s, el) { return (el || root).querySelector(s); }
+  function $$(s, el) { return Array.prototype.slice.call((el || root).querySelectorAll(s)); }
+  function longDay(d) { return DOW[d.getDay()] + ", " + MONTHS[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear(); }
+
+  state.cur = parse(state.today || iso(new Date()));
+
+  // ---------- data ----------
+  function range() {
+    if (state.view === "week") { var s = sow(state.cur); return [s, addDays(s, 6)]; }
+    var f = new Date(state.cur.getFullYear(), state.cur.getMonth(), 1), s2 = sow(f);
+    var days = new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate();
+    var weeks = Math.ceil((f.getDay() + days) / 7);
+    return [s2, addDays(s2, weeks * 7 - 1)];
+  }
+  function api(path, opts) {
+    opts = opts || {};
+    opts.headers = Object.assign({ "X-CSRF": BOOT.csrf, "Content-Type": "application/json" }, opts.headers || {});
+    opts.credentials = "same-origin";
+    return fetch(path, opts).then(function (r) { return r.json().catch(function () { return { ok: false, error: "Unexpected reply." }; }); });
+  }
+  function load(silent) {
+    var r = range();
+    return api("/admin/calendar/api/events?start=" + iso(r[0]) + "&end=" + iso(r[1])).then(function (j) {
+      if (!j.ok) { setSync("bad", j.error || "Couldn't load events."); return; }
+      state.events = j.events; state.rev = j.rev; state.today = j.today;
+      render(); setSync("ok");
+    }).catch(function () { setSync("bad", "Offline. Retrying…"); });
+  }
+  var lastSync = Date.now();
+  function setSync(kind, msg) {
+    var el = $("#sync"); if (!el) return;
+    if (kind === "ok") lastSync = Date.now();
+    el.className = "cal-sync " + kind;
+    el.querySelector("span").textContent = kind === "ok" ? (CB.channel ? "Synced with #" + CB.channel : "Saved on the website") : (msg || "");
+  }
+  function poll() {
+    if (document.hidden) return;
+    api("/admin/calendar/api/rev").then(function (j) {
+      if (!j.ok) return;
+      if (j.rev !== state.rev) { load(); flash("Calendar updated"); }
+      else if (j.today !== state.today) { state.today = j.today; render(); }
+      setSync("ok");
+    }).catch(function () { setSync("bad", "Offline. Retrying…"); });
+  }
+  setInterval(poll, 4000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
+
+  var flashT;
+  function flash(msg, bad) {
+    var el = $("#cal-flash"); el.textContent = msg; el.className = "cal-flash show" + (bad ? " bad" : "");
+    clearTimeout(flashT); flashT = setTimeout(function () { el.className = "cal-flash"; }, 3200);
+  }
+
+  // ---------- rendering ----------
+  function visible() { return state.events.filter(function (e) { return !state.hidden[e.type]; }); }
+  function byDay(list) { var m = {}; list.forEach(function (e) { (m[e.day] = m[e.day] || []).push(e); }); return m; }
+  function color(e) { return (TYPE[e.type] || TYPE.other || { color: "#8A8496" }).color; }
+
+  function ink(c) { var n = parseInt(c.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#1A1521" : "#fff"; }
+  function chip(e) {
+    var c = color(e);
+    if (e.all_day) return '<button type="button" class="chip-ev allday" data-id="' + e.id + '" style="--c:' + c + ";--ink:" + ink(c) + '"><span>' + esc(e.title) + "</span></button>";
+    return '<button type="button" class="chip-ev timed" data-id="' + e.id + '" style="--c:' + c + '"><b>' + t12s(e.start) + "</b><span>" + esc(e.title) + "</span></button>";
+  }
+
+  function renderTitle() {
+    var t;
+    if (state.view === "week") {
+      var s = sow(state.cur), e = addDays(s, 6);
+      t = s.getMonth() === e.getMonth() ? MONTHS[s.getMonth()] + " " + s.getDate() + " – " + e.getDate() + ", " + e.getFullYear()
+        : MONTHS[s.getMonth()].slice(0, 3) + " " + s.getDate() + " – " + MONTHS[e.getMonth()].slice(0, 3) + " " + e.getDate() + ", " + e.getFullYear();
+    } else t = MONTHS[state.cur.getMonth()] + " " + state.cur.getFullYear();
+    $("#cal-title").textContent = t;
+    document.title = t + " · Calendar · The Door Stoppers";
+  }
+
+  function renderMonth() {
+    var r = range(), start = r[0], n = Math.round((r[1] - r[0]) / 864e5) + 1, rows = n / 7;
+    var ev = byDay(visible()), today = state.today, mon = state.cur.getMonth();
+    var h = '<div class="mg" style="--rows:' + rows + '"><div class="mg-h">' + DOW.map(function (d) { return "<div>" + d.toUpperCase() + "</div>"; }).join("") + '</div><div class="mg-b">';
+    for (var i = 0; i < n; i++) {
+      var d = addDays(start, i), k = iso(d), list = ev[k] || [], out = d.getMonth() !== mon, show = list.length > 3 ? list.slice(0, 2) : list;
+      var lab = d.getDate() === 1 ? MONTHS[d.getMonth()].slice(0, 3) + " 1" : d.getDate();
+      h += '<div class="mc' + (out ? " out" : "") + (k === today ? " today" : "") + '" data-date="' + k + '" tabindex="0" aria-label="' + esc(longDay(d)) + '">' +
+        '<div class="mn"><span>' + lab + "</span></div>" + show.map(chip).join("") +
+        (list.length > 3 ? '<button type="button" class="more" data-day="' + k + '">+' + (list.length - 2) + " more</button>" : "") + "</div>";
+    }
+    return h + "</div></div>";
+  }
+
+  function layout(list) {
+    var items = list.map(function (e) {
+      var s = e.start.split(":"), a = +s[0] * 60 + +s[1], b;
+      if (e.end) { var q = e.end.split(":"); b = +q[0] * 60 + +q[1]; } else b = a + 60;
+      return { e: e, a: a, b: Math.max(b, a + 30), col: 0, cols: 1 };
+    }).sort(function (x, y) { return x.a - y.a || y.b - x.b; });
+    var cluster = [], end = -1;
+    function flushC() { var m = 0; cluster.forEach(function (i) { m = Math.max(m, i.col + 1); }); cluster.forEach(function (i) { i.cols = m; }); cluster = []; }
+    items.forEach(function (it) {
+      if (cluster.length && it.a >= end) { flushC(); end = -1; }
+      var used = {}; cluster.forEach(function (c) { if (c.b > it.a) used[c.col] = 1; });
+      var c = 0; while (used[c]) c++;
+      it.col = c; cluster.push(it); end = Math.max(end, it.b);
+    });
+    flushC();
+    return items;
+  }
+
+  function renderWeek() {
+    var s = sow(state.cur), ev = byDay(visible()), today = state.today, days = [];
+    for (var i = 0; i < 7; i++) days.push(addDays(s, i));
+    var h = '<div class="wk"><div class="wk-h"><div class="gut"></div>' + days.map(function (d) {
+      var k = iso(d); return '<div class="wd' + (k === today ? " today" : "") + '"><small>' + DOW[d.getDay()].toUpperCase() + "</small><b>" + d.getDate() + "</b></div>";
+    }).join("") + "</div>";
+    var anyAll = days.some(function (d) { return (ev[iso(d)] || []).some(function (e) { return e.all_day; }); });
+    h += '<div class="wk-ad"><div class="gut">all-day</div>' + days.map(function (d) {
+      var k = iso(d);
+      return '<div class="wa" data-date="' + k + '">' + (ev[k] || []).filter(function (e) { return e.all_day; }).map(chip).join("") + "</div>";
+    }).join("") + "</div>";
+    h += '<div class="wk-sc" id="wk-sc"><div class="wk-g" style="--hh:' + HOUR_H + 'px"><div class="gut">';
+    for (var hr = 0; hr < 24; hr++) h += '<div class="hl" style="top:' + (hr * HOUR_H) + 'px"><span>' + (hr === 0 ? "" : t12(pad(hr) + ":00").replace(":00", "")) + "</span></div>";
+    h += "</div>";
+    days.forEach(function (d) {
+      var k = iso(d), timed = (ev[k] || []).filter(function (e) { return !e.all_day; });
+      h += '<div class="wc' + (k === today ? " today" : "") + '" data-date="' + k + '">';
+      layout(timed).forEach(function (it) {
+        var e = it.e, c = color(e), top = it.a / 60 * HOUR_H, ht = Math.max(22, (it.b - it.a) / 60 * HOUR_H - 2);
+        h += '<button type="button" class="we" data-id="' + e.id + '" style="--c:' + c + ";top:" + top + "px;height:" + ht + "px;left:calc(" + (it.col / it.cols * 100) + "% + 2px);width:calc(" + (100 / it.cols) + '% - 4px)"><b>' + esc(e.title) + "</b><span>" + t12(e.start) + (e.end ? " – " + t12(e.end) : "") + "</span></button>";
+      });
+      h += "</div>";
+    });
+    h += '<div class="now" id="now"></div></div></div></div>';
+    return h;
+  }
+
+  function renderMini() {
+    var cur = state.cur, f = new Date(cur.getFullYear(), cur.getMonth(), 1), s = sow(f), days = new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate();
+    var n = Math.ceil((f.getDay() + days) / 7) * 7, ws = sow(cur), we = addDays(ws, 6);
+    var h = '<div class="mini-h"><b>' + MONTHS[cur.getMonth()] + " " + cur.getFullYear() + '</b><span><button type="button" data-mini="-1" aria-label="Previous month">‹</button><button type="button" data-mini="1" aria-label="Next month">›</button></span></div><div class="mini-g">';
+    DOW.forEach(function (d) { h += "<i>" + d[0] + "</i>"; });
+    for (var i = 0; i < n; i++) {
+      var d = addDays(s, i), k = iso(d), inWeek = state.view === "week" && d >= ws && d <= we;
+      h += '<button type="button" data-go="' + k + '" class="' + (d.getMonth() !== cur.getMonth() ? "o " : "") + (k === state.today ? "t " : "") + (inWeek ? "w " : "") + (state.view === "month" && k === iso(cur) ? "s" : "") + '">' + d.getDate() + "</button>";
+    }
+    return h + "</div>";
+  }
+
+  function render() {
+    renderTitle();
+    $("#cal-view").innerHTML = state.view === "week" ? renderWeek() : renderMonth();
+    $("#mini").innerHTML = renderMini();
+    $$("[data-view]").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-view") === state.view); });
+    if (state.view === "week") {
+      var sc = $("#wk-sc");
+      if (sc && !sc.dataset.done) { sc.scrollTop = 7 * HOUR_H - 10; sc.dataset.done = 1; }
+      var now = $("#now"), col = $(".wc.today");
+      if (now && col) {
+        var d = new Date(), serverNow = CB.nowMin != null ? CB.nowMin : d.getHours() * 60 + d.getMinutes();
+        now.style.cssText = "top:" + (serverNow / 60 * HOUR_H) + "px;left:" + col.offsetLeft + "px;width:" + col.offsetWidth + "px";
+      } else if (now) now.style.display = "none";
+    }
+  }
+
+  // ---------- navigation ----------
+  function go(delta) {
+    if (state.view === "week") state.cur = addDays(state.cur, 7 * delta);
+    else state.cur = new Date(state.cur.getFullYear(), state.cur.getMonth() + delta, 1);
+    load();
+  }
+  function setView(v) { state.view = v; localStorage.setItem("calView", v); var sc = $("#wk-sc"); if (sc) sc.dataset.done = ""; load(); }
+
+  root.addEventListener("click", function (e) {
+    var t = e.target;
+    var b = t.closest("[data-view]"); if (b) return setView(b.getAttribute("data-view"));
+    if (t.closest("#cal-today")) { state.cur = parse(state.today); return load(); }
+    if (t.closest("#cal-prev")) return go(-1);
+    if (t.closest("#cal-next")) return go(1);
+    if (t.closest("#cal-create")) return openDlg(null, { date: iso(state.cur.getMonth() === parse(state.today).getMonth() && state.cur.getFullYear() === parse(state.today).getFullYear() ? parse(state.today) : state.cur) });
+    var m = t.closest("[data-mini]"); if (m) { state.cur = new Date(state.cur.getFullYear(), state.cur.getMonth() + (+m.getAttribute("data-mini")), 1); return load(); }
+    var g = t.closest("[data-go]"); if (g) { state.cur = parse(g.getAttribute("data-go")); return load(); }
+    var tf = t.closest("[data-type]"); if (tf) return;
+    var more = t.closest(".more"); if (more) return openDay(more.getAttribute("data-day"));
+    var ch = t.closest(".chip-ev, .we");
+    if (ch) { var ev = findEv(ch.getAttribute("data-id")); if (ev) openDlg(ev); return; }
+    var wc = t.closest(".wc");
+    if (wc) {
+      var rect = wc.getBoundingClientRect(), y = e.clientY - rect.top, hr = Math.max(0, Math.min(23, Math.floor(y / HOUR_H)));
+      return openDlg(null, { date: wc.getAttribute("data-date"), start: pad(hr) + ":00", end: pad(Math.min(hr + 1, 23)) + ":" + (hr + 1 > 23 ? "59" : "00") });
+    }
+    var wa = t.closest(".wa"); if (wa) return openDlg(null, { date: wa.getAttribute("data-date"), all_day: true });
+    var mc = t.closest(".mc"); if (mc) return openDlg(null, { date: mc.getAttribute("data-date") });
+  });
+  root.addEventListener("keydown", function (e) {
+    var mc = e.target.closest && e.target.closest(".mc");
+    if (mc && (e.key === "Enter" || e.key === " ") && e.target === mc) { e.preventDefault(); openDlg(null, { date: mc.getAttribute("data-date") }); }
+  });
+  $$("[data-type]").forEach(function (cb) {
+    cb.checked = !state.hidden[cb.getAttribute("data-type")];
+    cb.addEventListener("change", function () {
+      var k = cb.getAttribute("data-type"); if (cb.checked) delete state.hidden[k]; else state.hidden[k] = 1;
+      localStorage.setItem("calHidden", JSON.stringify(state.hidden)); render();
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.target.closest && e.target.closest("input,textarea,select,dialog")) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "t") { state.cur = parse(state.today); load(); }
+    else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1);
+    else if (e.key === "m") setView("month"); else if (e.key === "w") setView("week");
+    else if (e.key === "c") { e.preventDefault(); openDlg(null, { date: state.today }); }
+  });
+  window.addEventListener("resize", function () { if (state.view === "week") render(); });
+
+  function findEv(id) { return state.events.filter(function (e) { return e.id === id; })[0]; }
+
+  // ---------- day list ("+N more") ----------
+  var dayDlg = document.getElementById("day-dlg");
+  function openDay(k) {
+    var list = visible().filter(function (e) { return e.day === k; });
+    $("#day-title", dayDlg).textContent = longDay(parse(k));
+    $("#day-list", dayDlg).innerHTML = list.map(function (e) { return '<div class="dl-row">' + chip(e) + "</div>"; }).join("");
+    $("#day-add", dayDlg).onclick = function () { dayDlg.close(); openDlg(null, { date: k }); };
+    dayDlg.showModal();
+  }
+  dayDlg.addEventListener("click", function (e) {
+    if (e.target === dayDlg) return dayDlg.close();
+    var ch = e.target.closest(".chip-ev");
+    if (ch) { var ev = findEv(ch.getAttribute("data-id")); dayDlg.close(); if (ev) openDlg(ev); }
+  });
+  $("#day-close", dayDlg).addEventListener("click", function () { dayDlg.close(); });
+
+  // ---------- event dialog ----------
+  var dlg = document.getElementById("ev-dlg"), form = document.getElementById("ev-form"), editing = null;
+  var F = function (n) { return form.elements[n]; };
+  function syncAllDay() {
+    var ad = F("all_day").checked;
+    $("#row-times", dlg).hidden = ad; $("#row-enddate", dlg).hidden = !ad || F("repeat").value !== "none";
+  }
+  function pickType(k) { $$(".ty", dlg).forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-k") === k); }); F("type").value = k; }
+  function addHour(t) { var p = t.split(":"), h = +p[0] + 1; return h > 23 ? "23:59" : pad(h) + ":" + p[1]; }
+  function openDlg(ev, pre) {
+    editing = ev; pre = pre || {};
+    $("#ev-err", dlg).textContent = "";
+    F("id").value = ev ? ev.id : "";
+    F("title").value = ev ? ev.title : "";
+    F("date").value = ev ? ev.date : (pre.date || state.today);
+    F("end_date").value = ev ? (ev.end_date || "") : "";
+    F("all_day").checked = ev ? !!ev.all_day : !!pre.all_day;
+    F("start").value = ev && !ev.all_day ? ev.start : (pre.start || "19:00");
+    F("end").value = ev && !ev.all_day ? (ev.end || "") : (pre.end || (pre.start ? "" : "21:00"));
+    if (!ev && !pre.start && !pre.all_day) F("end").value = "21:00";
+    F("repeat").value = ev ? ev.repeat || "none" : "none";
+    F("location").value = ev ? ev.location || "" : "";
+    F("desc").value = ev ? ev.desc || "" : "";
+    pickType(ev ? ev.type : "gig");
+    $("#ev-h", dlg).textContent = ev ? "Edit event" : "New event";
+    $("#ev-del", dlg).hidden = !ev;
+    $("#ev-by", dlg).textContent = ev && ev.by_name ? "Added by " + ev.by_name : "";
+    $("#ev-rep", dlg).hidden = !(ev && ev.repeat && ev.repeat !== "none");
+    $("#ev-ch", dlg).textContent = CB.channel ? "#" + CB.channel : "Discord";
+    syncAllDay();
+    dlg.showModal();
+    setTimeout(function () { F("title").focus(); F("title").select(); }, 30);
+  }
+  F("all_day").addEventListener("change", syncAllDay);
+  F("repeat").addEventListener("change", syncAllDay);
+  F("start").addEventListener("change", function () { if (!F("end").value || F("end").value <= F("start").value) F("end").value = addHour(F("start").value); });
+  $$(".ty", dlg).forEach(function (b) { b.addEventListener("click", function () { pickType(b.getAttribute("data-k")); }); });
+  $("#ev-cancel", dlg).addEventListener("click", function () { dlg.close(); });
+  dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var btn = $("#ev-save", dlg), err = $("#ev-err", dlg); err.textContent = "";
+    var body = {
+      id: F("id").value || undefined, title: F("title").value, date: F("date").value, end_date: F("end_date").value,
+      all_day: F("all_day").checked, start: F("start").value, end: F("end").value, type: F("type").value,
+      repeat: F("repeat").value, location: F("location").value, desc: F("desc").value
+    };
+    btn.disabled = true; btn.textContent = "Saving…";
+    api("/admin/calendar/api/save", { method: "POST", body: JSON.stringify(body) }).then(function (j) {
+      btn.disabled = false; btn.textContent = "Save";
+      if (!j.ok) { err.textContent = j.error || "Couldn't save."; return; }
+      dlg.close(); flash(CB.channel ? "Saved. #" + CB.channel + " is updating." : "Saved.");
+      var d = parse(j.event.date); if (j.event.repeat === "none" && (d < range()[0] || d > range()[1])) state.cur = d;
+      load();
+    }).catch(function () { btn.disabled = false; btn.textContent = "Save"; err.textContent = "Couldn't reach the server. Try again."; });
+  });
+  $("#ev-del", dlg).addEventListener("click", function () {
+    if (!editing) return;
+    var rep = editing.repeat && editing.repeat !== "none";
+    if (!confirm(rep ? "Delete “" + editing.title + "” and all of its repeats?" : "Delete “" + editing.title + "”?")) return;
+    api("/admin/calendar/api/delete", { method: "POST", body: JSON.stringify({ id: editing.id }) }).then(function (j) {
+      if (!j.ok) { $("#ev-err", dlg).textContent = j.error || "Couldn't delete."; return; }
+      dlg.close(); flash("Event deleted."); load();
+    });
+  });
+
+  load();
+})();
+'''
+
 TEMPLATES = {
     'base.html': r'''{% from "macros.html" import icon, csrf_field, tds_door with context %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -525,7 +962,7 @@ TEMPLATES = {
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 60'%3E%3Crect width='40' height='60' rx='6' fill='%231A1521'/%3E%3Cg fill='none' stroke='%23F4B63F' stroke-width='2.6'%3E%3Crect x='7' y='8' width='26' height='44'/%3E%3Crect x='12' y='13' width='14' height='13'/%3E%3Crect x='12' y='34' width='14' height='13'/%3E%3C/g%3E%3C/svg%3E">
-<link rel="stylesheet" href="/admin/assets/app.css?v={{ v }}"></head>
+<link rel="stylesheet" href="/admin/assets/app.css?v={{ v }}">{% block head %}{% endblock %}</head>
 <body>
 <aside class="rail">
   <a class="rail-brand" href="/admin">{{ tds_door("mark") }}<span><b>The Door Stoppers</b><small>Control room</small></span></a>
@@ -556,7 +993,7 @@ TEMPLATES = {
   </div>
 </dialog>
 <script id="boot" type="application/json">{{ boot|tojson }}</script>
-<script src="/admin/assets/app.js?v={{ v }}" defer></script>
+<script src="/admin/assets/app.js?v={{ v }}" defer></script>{% block scripts %}{% endblock %}
 </body></html>
 ''',
 
@@ -588,6 +1025,96 @@ TEMPLATES = {
       <img class="av" id="pv-av" src="{{ prof.avatar or boot.bot_avatar }}" alt=""><div class="pb"><h3>{{ prof.name }}</h3><div class="about"><b>About me</b><span id="pv-bio">{{ prof.bio or ' ' }}</span></div></div></div>
     <p class="pvnote">A preview of the bot's profile card.</p></div>
 </div>
+{% endblock %}
+''',
+
+    'calendar.html': r'''{% extends "base.html" %}
+{% from "macros.html" import csrf_field, icon with context %}
+{% set page_title = "Calendar" %}
+{% block head %}<link rel="stylesheet" href="/admin/assets/cal.css?v={{ v }}">{% endblock %}
+{% block scripts %}<script src="/admin/assets/cal.js?v={{ v }}" defer></script>{% endblock %}
+{% block sub %}Shows, rehearsals and releases in one place. What you change here appears in {{ ('#' ~ cal_channel) if cal_channel else 'Discord once you pick a channel' }} within seconds, and the other way around.{% endblock %}
+{% block content %}
+<div class="cal-app" id="cal">
+  <aside class="cal-side">
+    <button class="btn brass cal-create" id="cal-create" type="button">{{ icon('calendar') }} Create event</button>
+    <div class="mini" id="mini" aria-label="Pick a date"></div>
+    <div class="cal-types"><h3>Event types</h3>
+      {% for t in types %}<label class="tcheck" style="--c:{{ t.color }}"><input type="checkbox" data-type="{{ t.key }}" checked><i></i><span>{{ t.name }}</span></label>{% endfor %}</div>
+    <div class="cal-sync ok" id="sync" role="status"><i></i><span>Checking…</span></div>
+    <a class="cal-set" href="/admin/calendar/settings">{{ icon('bell') }} Discord &amp; reminders</a>
+    <p class="cal-keys">Shortcuts: <kbd>C</kbd> new · <kbd>T</kbd> today · <kbd>←</kbd><kbd>→</kbd> move · <kbd>M</kbd>/<kbd>W</kbd> month or week</p>
+  </aside>
+  <section class="cal-main">
+    <div class="cal-bar">
+      <button type="button" class="btn ghost sm" id="cal-today">Today</button>
+      <button type="button" class="nav-b" id="cal-prev" aria-label="Previous">‹</button><button type="button" class="nav-b" id="cal-next" aria-label="Next">›</button>
+      <h2 id="cal-title" aria-live="polite">&nbsp;</h2>
+      <div class="seg" role="group" aria-label="View"><button type="button" data-view="month">Month</button><button type="button" data-view="week">Week</button></div>
+    </div>
+    <div id="cal-view"></div>
+  </section>
+  <div class="cal-flash" id="cal-flash" role="status"></div>
+</div>
+
+<dialog id="ev-dlg" class="cdlg" aria-labelledby="ev-h">
+  <form id="ev-form" autocomplete="off">
+    <input type="hidden" name="id"><input type="hidden" name="type" value="gig">
+    <div class="cd-top"><h2 id="ev-h">New event</h2><button type="button" id="ev-cancel" class="x" aria-label="Close">×</button></div>
+    <input class="cd-title" name="title" placeholder="Add a title" maxlength="100" required aria-label="Title">
+    <div class="cd-types" role="group" aria-label="Event type">{% for t in types %}<button type="button" class="ty" data-k="{{ t.key }}" style="--c:{{ t.color }}"><i></i>{{ t.name }}</button>{% endfor %}</div>
+    <div class="cd-row"><label>Date<input type="date" name="date" required></label>
+      <label class="cd-chk"><input type="checkbox" name="all_day"><span>All day</span></label></div>
+    <div class="cd-row" id="row-times"><label>Starts<input type="time" name="start"></label><label>Ends<input type="time" name="end"></label></div>
+    <div class="cd-row" id="row-enddate" hidden><label>Last day (for multi-day events)<input type="date" name="end_date"></label></div>
+    <div class="cd-row"><label>Repeats<select name="repeat"><option value="none">Does not repeat</option><option value="weekly">Every week</option><option value="monthly">Every month</option><option value="yearly">Every year</option></select></label>
+      <label>Where<input type="text" name="location" maxlength="120" placeholder="Venue or place"></label></div>
+    <label class="cd-full">Details<textarea name="desc" rows="3" maxlength="1000" placeholder="Set list, call time, who to bring…"></textarea></label>
+    <p class="cd-note" id="ev-rep" hidden>This changes every repeat of this event.</p>
+    <p class="cd-err" id="ev-err" role="alert"></p>
+    <div class="cd-foot"><span class="cd-by" id="ev-by"></span><span class="grow"></span>
+      <button type="button" class="btn danger" id="ev-del" hidden>Delete</button><button type="submit" class="btn brass" id="ev-save">Save</button></div>
+    <p class="cd-note">Saved events appear in <b id="ev-ch">Discord</b> automatically.</p>
+  </form>
+</dialog>
+<dialog id="day-dlg" class="cdlg small" aria-labelledby="day-title">
+  <div class="cd-top"><h2 id="day-title"></h2><button type="button" id="day-close" class="x" aria-label="Close">×</button></div>
+  <div id="day-list"></div><div class="cd-foot"><button type="button" class="btn ghost" id="day-add">Add event</button></div>
+</dialog>
+{% endblock %}
+''',
+
+    'calendar_settings.html': r'''{% extends "base.html" %}
+{% from "macros.html" import csrf_field, icon, channel_select with context %}
+{% set page_title = "Calendar settings" %}
+{% block sub %}Pick where the calendar lives in Discord, who can add events there, and when the bot reminds everyone.{% endblock %}
+{% block content %}
+<p><a class="btn ghost sm" href="/admin/calendar">← Back to calendar</a></p>
+<section class="sheet"><h2>Discord channel</h2>
+  <p class="hint">The bot keeps one calendar message at the bottom of this channel. It posts silently and moves itself down when people chat, so it is always visible. Reminders are posted here too.</p>
+  <form method="post" action="/admin/calendar/channel" class="row">{{ csrf_field() }}
+    <div class="field">{{ channel_select('channel', channels, channel_id) }}</div>
+    <div class="field" style="flex:0 0 auto"><button class="btn brass">{{ 'Move calendar here' if channel_id else 'Post calendar here' }}</button></div></form>
+  {% if channel_id %}<div class="actions" style="margin-top:6px">
+    <form method="post" action="/admin/calendar/repost">{{ csrf_field() }}<button class="btn ghost">Repost now</button></form>
+    <form method="post" action="/admin/calendar/channel" data-confirm="Remove the calendar message from Discord? Your events are kept.">{{ csrf_field() }}<input type="hidden" name="channel" value=""><button class="btn danger">Remove from Discord</button></form></div>{% endif %}
+  {% if not pil %}<p class="hint" style="margin-top:14px"><span class="chip paused">Picture off</span> Add <code>Pillow</code> to requirements.txt and redeploy to show the calendar as a picture. Until then Discord shows a text calendar.</p>{% endif %}
+</section>
+<form class="sheet" method="post" action="/admin/calendar/settings">{{ csrf_field() }}
+  <h2>Who can change events in Discord</h2>
+  <div class="field"><label class="check"><input type="radio" name="who" value="everyone" {% if c.who != 'roles' %}checked{% endif %}><span>Everyone in the channel<small>Members add events and edit their own. Admins can edit all.</small></span></label>
+    <label class="check" style="margin-top:8px"><input type="radio" name="who" value="roles" {% if c.who == 'roles' %}checked{% endif %}><span>Only these roles (and admins)<small>Hold Ctrl or Cmd to choose several.</small></span></label>
+    <select name="roles" multiple size="6" style="margin-top:8px;max-width:360px">{% for r in roles %}<option value="{{ r.id }}" {% if r.id in c.roles %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></div>
+  <h2 style="margin-top:26px">Reminders</h2>
+  <div class="field"><label class="check"><input type="checkbox" name="digest_on" value="1" {% if c.digest.on %}checked{% endif %}><span>Morning message with today's events<small>Only posted on days that have something planned.</small></span></label></div>
+  <div class="row">
+    <div class="field"><label for="dt">Morning message time</label><input type="time" id="dt" name="digest_time" value="{{ c.digest.time }}"></div>
+    <div class="field"><label for="rm">Remind before an event starts</label><select id="rm" name="reminder_min">{% for v, l in reminders %}<option value="{{ v }}" {% if v == c.reminder_min %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="pr">Ping a role (optional)</label><select id="pr" name="ping_role"><option value="">Don't ping anyone</option>{% for r in roles %}<option value="{{ r.id }}" {% if r.id == c.digest.ping_role %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="tz">Time zone</label><select id="tz" name="tz">{% for z in zones %}<option {% if z == c.tz %}selected{% endif %}>{{ z }}</option>{% endfor %}</select></div></div>
+  <p class="hint">Reminders are normal messages (not silent) so people get notified. Only the calendar itself is silent. The time zone decides what “today” means.</p>
+  <div class="actions"><button class="btn brass">Save settings</button></div>
+</form>
 {% endblock %}
 ''',
 
@@ -628,7 +1155,7 @@ TEMPLATES = {
     'macros.html': r'''{% macro tds_door(cls='', frame=true, fill='none') %}<svg class="tdsdoor {{ cls }}" viewBox="0 0 274 410" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="9" stroke-linejoin="miter">{% if frame %}<rect x="4.5" y="4.5" width="265" height="401" fill="{{ fill }}"/>{% endif %}<rect x="59" y="52" width="158" height="140"/><path d="M59 52L217 192M217 52L59 192"/><rect x="59" y="217" width="158" height="140"/><path d="M59 217L217 357M217 217L59 357"/><circle cx="243" cy="205" r="12"/></g></svg>{% endmacro %}
 {% macro csrf_field() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
 
-{% macro icon(name) %}<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">{% if name == 'home' %}<path d="M5 21V8a7 7 0 0 1 14 0v13"/><path d="M3 21h18"/><circle cx="15.5" cy="14.5" r=".9" fill="currentColor"/>{% elif name == 'merch' %}<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>{% elif name == 'pin' %}<path d="M12 17v5"/><path d="M8 3h8l-1 6 3 4H6l3-4-1-6z"/>{% elif name == 'send' %}<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4 18-7z"/>{% elif name == 'people' %}<circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14.5a5 5 0 0 1 4 5"/>{% elif name == 'bell' %}<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4l2-2z"/><path d="M10 21a2 2 0 0 0 4 0"/>{% elif name == 'bot' %}<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V5"/><circle cx="12" cy="3.8" r="1"/><circle cx="9" cy="13.5" r="1" fill="currentColor"/><circle cx="15" cy="13.5" r="1" fill="currentColor"/>{% elif name == 'spark' %}<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"/>{% endif %}</svg>{% endmacro %}
+{% macro icon(name) %}<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">{% if name == 'home' %}<path d="M5 21V8a7 7 0 0 1 14 0v13"/><path d="M3 21h18"/><circle cx="15.5" cy="14.5" r=".9" fill="currentColor"/>{% elif name == 'merch' %}<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>{% elif name == 'pin' %}<path d="M12 17v5"/><path d="M8 3h8l-1 6 3 4H6l3-4-1-6z"/>{% elif name == 'send' %}<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4 18-7z"/>{% elif name == 'people' %}<circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14.5a5 5 0 0 1 4 5"/>{% elif name == 'bell' %}<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4l2-2z"/><path d="M10 21a2 2 0 0 0 4 0"/>{% elif name == 'bot' %}<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V5"/><circle cx="12" cy="3.8" r="1"/><circle cx="9" cy="13.5" r="1" fill="currentColor"/><circle cx="15" cy="13.5" r="1" fill="currentColor"/>{% elif name == 'calendar' %}<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8.5" cy="14.5" r="1" fill="currentColor"/><circle cx="12" cy="14.5" r="1" fill="currentColor"/><circle cx="15.5" cy="14.5" r="1" fill="currentColor"/>{% elif name == 'spark' %}<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"/>{% endif %}</svg>{% endmacro %}
 
 {% macro channel_select(name, channels, selected='', empty=None, id=None) %}
 <select name="{{ name }}"{% if id %} id="{{ id }}"{% endif %}>
@@ -854,6 +1381,7 @@ TEMPLATES = {
 </div>
 <div class="doors">
   <a class="dtile" href="/admin/merch" style="--dc:#F4B63F"><span class="dg"><i class="hole"></i>{{ tds_door("lf", true, "#fff") }}</span><b>Merch panel</b><span>Buttons, replies, images, colors</span></a>
+  <a class="dtile" href="/admin/calendar" style="--dc:#D9578F"><span class="dg"><i class="hole"></i>{{ tds_door("lf", true, "#fff") }}</span><b>Calendar</b><span>Shows, rehearsals and releases, synced with Discord</span></a>
   <a class="dtile" href="/admin/stickies" style="--dc:#E8576B"><span class="dg"><i class="hole"></i>{{ tds_door("lf", true, "#fff") }}</span><b>Sticky messages</b><span>Silent notes that stay at the bottom</span></a>
   <a class="dtile" href="/admin/send" style="--dc:#2FA6A0"><span class="dg"><i class="hole"></i>{{ tds_door("lf", true, "#fff") }}</span><b>Send a message</b><span>Text, images and video, anywhere</span></a>
   <a class="dtile" href="/admin/members" style="--dc:#7B61D9"><span class="dg"><i class="hole"></i>{{ tds_door("lf", true, "#fff") }}</span><b>Members &amp; roles</b><span>Find someone and change their roles</span></a>
