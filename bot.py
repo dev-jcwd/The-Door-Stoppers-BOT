@@ -1009,6 +1009,8 @@ async def on_ready():
         bot.notifier_loop_started = True
         bot.loop.create_task(notifier_loop())
 
+    bot.loop.create_task(welcome_catchup())
+
     record_channel = bot.get_channel(RECORD_CHANNEL_ID)
     if record_channel:
         await update_sticky_message(record_channel)
@@ -1160,30 +1162,107 @@ async def on_message(message):
 
 
 # --- Welcome Message System ---
-@bot.event
-async def on_member_join(member):
-    channel = bot.get_channel(WELCOME_CHANNEL_ID)
-    if not channel:
-        return
+# Welcomes every new member. If the bot was offline when someone joined (for example Render's free
+# plan was asleep), it welcomes them as soon as it is back, without ever welcoming anyone twice.
+WELCOME_LOCK = asyncio.Lock()
+WELCOME_CATCHUP_DAYS = 3
 
-    def get_ordinal(n):
-        if 11 <= (n % 100) <= 13:
-            return f"{n}th"
-        return f"{n}" + {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')
+def _ordinal(n):
+    if 11 <= (n % 100) <= 13:
+        return f"{n}th"
+    return f"{n}" + {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')
 
-    member_count = get_ordinal(member.guild.member_count)
-    ph_time = datetime.now(timezone(timedelta(hours=8))).strftime("%m/%d/%Y %I:%M %p")
+async def _already_welcomed(channel, member, cfg):
+    if str(member.id) in cfg["welcome"]["done"]:
+        return True
+    try:
+        async for m in channel.history(limit=200):
+            if m.author.id == bot.user.id:
+                for e in m.embeds:
+                    if e.author and e.author.name == member.name and "doorling" in ((e.footer.text if e.footer else "") or ""):
+                        return True
+    except Exception as e:
+        print(f"Welcome check: could not read the welcome channel history ({e})")
+    return False
 
+async def _send_welcome(channel, member, rank, joined_at):
+    ph_time = joined_at.astimezone(timezone(timedelta(hours=8))).strftime("%m/%d/%Y %I:%M %p")
     embed = discord.Embed(
         description="**Welcome to the world of doors!**\nPlease follow our [socials](https://www.submithub.com/link/thedoorstoppers)! Enjoy your stay.",
         color=0xFFFFFF
     )
-
     embed.set_author(name=member.name, icon_url=member.display_avatar.url)
     embed.set_thumbnail(url=bot.user.display_avatar.url)
-    embed.set_footer(text=f"You are our {member_count} doorling! | {ph_time}")
-
+    embed.set_footer(text=f"You are our {_ordinal(rank)} doorling! | {ph_time}")
     await channel.send(embed=embed)
+
+async def _welcome_cfg():
+    cfg = await get_config()
+    w = cfg.setdefault("welcome", {})
+    w.setdefault("done", [])
+    w.setdefault("last_ts", 0)
+    return cfg
+
+async def _mark_welcomed(cfg, member):
+    w = cfg["welcome"]
+    if str(member.id) not in w["done"]:
+        w["done"].append(str(member.id))
+        w["done"] = w["done"][-300:]
+    w["last_ts"] = max(w["last_ts"], int((member.joined_at or datetime.now(timezone.utc)).timestamp()))
+    try:
+        await save_config()
+    except Exception as e:
+        print(f"Welcome: could not save progress ({e})")
+
+@bot.event
+async def on_member_join(member):
+    print(f"Member joined: {member} (welcome channel {WELCOME_CHANNEL_ID})")
+    if member.bot:
+        return
+    try:
+        channel = await _resolve_channel(WELCOME_CHANNEL_ID)
+    except Exception as e:
+        print(f"Welcome failed: could not open the welcome channel: {e}")
+        return
+    if not channel:
+        print("Welcome failed: the bot can't see the welcome channel. Check the channel ID and the bot's permissions.")
+        return
+    async with WELCOME_LOCK:
+        cfg = await _welcome_cfg()
+        if str(member.id) in cfg["welcome"]["done"]:
+            return
+        try:
+            await _send_welcome(channel, member, member.guild.member_count, member.joined_at or datetime.now(timezone.utc))
+            await _mark_welcomed(cfg, member)
+        except Exception as e:
+            print(f"Welcome failed: could not send in the welcome channel ({e}). The bot needs View Channel, Send Messages and Embed Links there.")
+
+async def welcome_catchup():
+    """Welcome anyone who joined while the bot was offline."""
+    try:
+        channel = await _resolve_channel(WELCOME_CHANNEL_ID)
+        if not channel:
+            return
+        guild = channel.guild
+        async with WELCOME_LOCK:
+            cfg = await _welcome_cfg()
+            now = datetime.now(timezone.utc)
+            since = max(cfg["welcome"]["last_ts"] - 60, int((now - timedelta(days=WELCOME_CATCHUP_DAYS)).timestamp()))
+            everyone = sorted((m for m in guild.members if m.joined_at), key=lambda m: m.joined_at)
+            rank = {m.id: i + 1 for i, m in enumerate(everyone)}
+            missed = [m for m in everyone if not m.bot and m.joined_at.timestamp() > since]
+            count = 0
+            for m in missed[-25:]:
+                if await _already_welcomed(channel, m, cfg):
+                    await _mark_welcomed(cfg, m)
+                    continue
+                await _send_welcome(channel, m, rank.get(m.id, guild.member_count), m.joined_at)
+                await _mark_welcomed(cfg, m)
+                count += 1
+                await asyncio.sleep(1.5)
+            print(f"Welcome catch-up: welcomed {count} member(s) who joined while the bot was offline.")
+    except Exception as e:
+        print(f"Welcome catch-up failed: {e}")
 
 
 # --- Server Boost Tracker ---
