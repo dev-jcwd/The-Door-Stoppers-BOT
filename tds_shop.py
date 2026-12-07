@@ -51,6 +51,19 @@ PAY_METHODS = ["GCash", "Maya", "BDO", "BPI", "UnionBank", "Landbank", "Metroban
 MAX_ITEMS = 20
 MAX_TOTAL = 100000
 
+ZONES = [("mm", "Metro Manila"), ("luzon", "Rest of Luzon"), ("visayas", "Visayas"), ("mindanao", "Mindanao"), ("island", "Far islands")]
+_Z = {
+    "mm": ["Metro Manila"],
+    "luzon": "Abra,Albay,Apayao,Aurora,Bataan,Batangas,Benguet,Bulacan,Cagayan,Camarines Norte,Camarines Sur,Cavite,Ifugao,Ilocos Norte,Ilocos Sur,Isabela,Kalinga,La Union,Laguna,Mountain Province,Nueva Ecija,Nueva Vizcaya,Pampanga,Pangasinan,Quezon,Quirino,Rizal,Sorsogon,Tarlac,Zambales".split(","),
+    "visayas": "Aklan,Antique,Bohol,Capiz,Cebu,Eastern Samar,Iloilo,Leyte,Negros Occidental,Negros Oriental,Northern Samar,Samar,Southern Leyte".split(","),
+    "mindanao": "Agusan del Norte,Agusan del Sur,Bukidnon,Cotabato,Davao de Oro,Davao del Norte,Davao del Sur,Davao Occidental,Davao Oriental,Lanao del Norte,Lanao del Sur,Maguindanao del Norte,Maguindanao del Sur,Misamis Occidental,Misamis Oriental,Sarangani,South Cotabato,Sultan Kudarat,Surigao del Norte,Surigao del Sur,Zamboanga del Norte,Zamboanga del Sur,Zamboanga Sibugay".split(","),
+    "island": "Basilan,Batanes,Biliran,Camiguin,Catanduanes,Dinagat Islands,Guimaras,Marinduque,Masbate,Occidental Mindoro,Oriental Mindoro,Palawan,Romblon,Siquijor,Sulu,Tawi-Tawi".split(","),
+}
+PROVINCES = {name: z for z, names in _Z.items() for name in names}
+PROVINCE_LIST = sorted(PROVINCES, key=lambda n: (n != "Metro Manila", n))
+# starting rates (pesos): parcel up to 1 kg, then each extra kg. Check these against your courier's rate card.
+DEFAULT_RATES = {"mm": (100, 30), "luzon": (140, 40), "visayas": (160, 45), "mindanao": (180, 50), "island": (220, 60)}
+
 DEFAULTS = {
     "open": True,
     "name": "The Door Stoppers Merch",
@@ -61,6 +74,8 @@ DEFAULTS = {
     "delivery": {"pickup": True, "delivery": True, "fee": 0, "pickup_note": "We'll message you where and when to pick it up.",
                  "delivery_note": "Shipping fee is added to your total."},
     "email": {"on": True, "from_name": "The Door Stoppers", "reply_to": ""},
+    "shipping": {"courier": "J&T Express", "free_over": 0, "default_weight": 300,
+                 "rates": {k: {"base": v[0], "extra": v[1]} for k, v in DEFAULT_RATES.items()}},
     "notify_channel": "",
     "seq": 1000,
 }
@@ -117,10 +132,25 @@ def shop_cfg(cfg):
     for k, v in DEFAULTS.items():
         if k not in s:
             s[k] = copy.deepcopy(v)
-    for k in ("payment", "delivery", "email"):
+    for k in ("payment", "delivery", "email", "shipping"):
         for kk, vv in DEFAULTS[k].items():
-            s[k].setdefault(kk, vv)
+            s[k].setdefault(kk, copy.deepcopy(vv))
+    for z, _n in ZONES:
+        s["shipping"]["rates"].setdefault(z, {"base": DEFAULT_RATES[z][0], "extra": DEFAULT_RATES[z][1]})
     return s
+
+
+def ship_fee(s, province, weight_g, subtotal):
+    """Shipping fee in pesos for a province, parcel weight (grams) and items total. Returns (fee, zone_id)."""
+    z = PROVINCES.get(province)
+    if not z:
+        raise ValueError("Please choose your province.")
+    sh = s["shipping"]
+    r = sh["rates"][z]
+    fee = int(r["base"]) + int(r["extra"]) * max(0, -(-(int(weight_g) - 1000) // 1000))
+    if int(sh.get("free_over") or 0) > 0 and subtotal >= int(sh["free_over"]):
+        fee = 0
+    return fee, z
 
 
 def cfg():
@@ -160,7 +190,7 @@ class OrderStore:
             self.ws = sh.worksheet(ORDERS_TAB)
         except gspread.WorksheetNotFound:
             self.ws = sh.add_worksheet(title=ORDERS_TAB, rows=500, cols=9)
-            self.ws.update(range_name="A1:I1", values=[["Order", "Data (do not edit)", "Status", "Seller", "Total", "Buyer", "Placed", "Payment ref", "Items"]])
+            self.ws.update(range_name="A1:I1", value_input_option="RAW", values=[["Order", "Data (do not edit)", "Status", "Seller", "Total", "Buyer", "Placed", "Payment ref", "Items"]])
         return self.ws
 
     def load(self):
@@ -202,7 +232,7 @@ class OrderStore:
                 ws = self._worksheet()
                 if o["id"] in self.rows:
                     r = self.rows[o["id"]]
-                    ws.update(range_name=f"A{r}:I{r}", values=[self._row(o)])
+                    ws.update(range_name=f"A{r}:I{r}", values=[self._row(o)], value_input_option="RAW")
                 else:
                     ws.append_row(self._row(o), value_input_option="RAW")
                     self.rows[o["id"]] = len(ws.col_values(1))
@@ -417,6 +447,7 @@ def build_order(s, form, cart, seller):
     phone = re.sub(r"[^\d+]", "", form.get("phone") or "")
     method = form.get("method") if form.get("method") in ("pickup", "delivery") else ""
     address = re.sub(r"[ \t]+", " ", (form.get("address") or "").strip())
+    province = (form.get("province") or "").strip()
     note = (form.get("note") or "").strip()[:300]
     if not (2 <= len(name) <= 80):
         raise ValueError("Please enter your full name.")
@@ -430,12 +461,14 @@ def build_order(s, form, cart, seller):
         method = ""
     if not method:
         raise ValueError("Choose pickup or delivery.")
-    if method == "delivery" and len(address) < 10:
-        raise ValueError("Please enter your full delivery address.")
+    if method == "delivery" and len(address) < 8:
+        raise ValueError("Please enter your street, barangay and city.")
+    if method == "delivery" and province not in PROVINCES:
+        raise ValueError("Please choose your province so we can work out the shipping fee.")
     if not isinstance(cart, list) or not cart or len(cart) > MAX_ITEMS:
         raise ValueError("Your cart is empty.")
     prods = {p["id"]: p for p in s["products"]}
-    items, merged = [], {}
+    items, merged, weight = [], {}, 0
     for line in cart:
         try:
             pid, qty = str(line.get("pid")), int(line.get("qty"))
@@ -457,14 +490,15 @@ def build_order(s, form, cart, seller):
             raise ValueError(f"You can order up to {int(p.get('max_qty') or 10)} of {p['name']}.")
         price = int(round(float(p["price"])))
         items.append({"pid": pid, "name": p["name"], "option": opt, "qty": qty, "price": price, "line": price * qty})
+        weight += qty * int(p.get("weight") or s["shipping"]["default_weight"])
     subtotal = sum(i["line"] for i in items)
-    fee = int(s["delivery"].get("fee") or 0) if method == "delivery" else 0
+    fee, zone = ship_fee(s, province, weight, subtotal) if method == "delivery" else (0, "")
     total = subtotal + fee
     if total <= 0 or total > MAX_TOTAL:
         raise ValueError("That order total isn't valid. Please contact us to order this much.")
     return {
         "buyer": {"name": name, "email": email, "phone": phone},
-        "delivery": {"method": method, "address": address if method == "delivery" else "", "note": note},
+        "delivery": {"method": method, "address": f"{address}, {province}" if method == "delivery" else "", "province": province, "zone": zone, "weight": weight, "note": note},
         "items": items, "subtotal": subtotal, "fee": fee, "total": total,
         "seller": {"code": seller["code"], "name": seller["name"]} if seller else {"code": "", "name": ""},
     }
@@ -550,6 +584,12 @@ def seller_stats():
     return out
 
 
+def _safe_cell(v):
+    """Stop spreadsheet programs from running a buyer's text as a formula (=, +, -, @)."""
+    v = "" if v is None else v
+    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
 def export_csv():
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -557,8 +597,8 @@ def export_csv():
     for o in reversed(STORE.all()):
         p = o.get("payment") or {}
         items = "; ".join(f"{i['qty']}x {i['name']}" + (f" ({i['option']})" if i.get("option") else "") for i in o["items"])
-        w.writerow([o["id"], fmt_dt(o["created"]), STATUS_LABEL[o["status"]], o["seller"].get("name", ""), o["buyer"]["name"], o["buyer"]["email"], o["buyer"]["phone"],
-                    items, o["subtotal"], o["fee"], o["total"], o["delivery"]["method"], o["delivery"]["address"], p.get("method", ""), p.get("ref", ""), p.get("amount", "")])
+        w.writerow([_safe_cell(x) for x in [o["id"], fmt_dt(o["created"]), STATUS_LABEL[o["status"]], o["seller"].get("name", ""), o["buyer"]["name"], o["buyer"]["email"], o["buyer"]["phone"],
+                    items, o["subtotal"], o["fee"], o["total"], o["delivery"]["method"], o["delivery"]["address"], p.get("method", ""), p.get("ref", ""), p.get("amount", "")]])
     return buf.getvalue()
 
 
@@ -660,7 +700,7 @@ def image_bytes(ref):
 # ---------------------------------------------------------------------
 def _public_catalog(s):
     return [{"id": p["id"], "name": p["name"], "price": int(round(float(p["price"]))), "options": p.get("options") or [],
-             "max": int(p.get("max_qty") or 10), "desc": p.get("description", ""), "img": bool(p.get("image"))}
+             "max": int(p.get("max_qty") or 10), "w": int(p.get("weight") or s["shipping"]["default_weight"]), "desc": p.get("description", ""), "img": bool(p.get("image"))}
             for p in s["products"] if p.get("available", True)]
 
 
@@ -681,6 +721,12 @@ def _shop_headers(resp):
     else:
         resp.headers.pop("X-Robots-Tag", None)
     return resp
+
+
+def _ship_public(s):
+    sh = s["shipping"]
+    return {"provinces": [[n, PROVINCES[n]] for n in PROVINCE_LIST], "rates": {z: [int(r["base"]), int(r["extra"])] for z, r in sh["rates"].items()},
+            "free_over": int(sh.get("free_over") or 0), "courier": sh.get("courier", "")}
 
 
 def _ctx(s, **kw):
@@ -743,7 +789,7 @@ def shop_checkout():
     if not s["open"]:
         return redirect("/shop")
     if request.method == "GET":
-        return render_template("shop_checkout.html", **_ctx(s, catalog=_public_catalog(s), ft=form_token(), error=None, f={}))
+        return render_template("shop_checkout.html", **_ctx(s, catalog=_public_catalog(s), ship=_ship_public(s), ft=form_token(), error=None, f={}))
     f = request.form
     if request.content_length and request.content_length > 20000:
         abort(413)
@@ -769,7 +815,7 @@ def shop_checkout():
         except Exception as e:
             print(f"Shop checkout failed: {e}")
             err = "Something went wrong on our side. Please try again in a minute."
-    return render_template("shop_checkout.html", **_ctx(s, catalog=_public_catalog(s), ft=form_token(), error=err, f=f)), 400
+    return render_template("shop_checkout.html", **_ctx(s, catalog=_public_catalog(s), ship=_ship_public(s), ft=form_token(), error=err, f=f)), 400
 
 
 @bp.route("/shop/order/<token>")
@@ -923,7 +969,7 @@ def admin_shop():
                   revenue=sum(o["total"] for o in orders if o["status"] in PAID_STATES),
                   f_status=f_status, f_seller=f_seller, q=q, statuses=STATUSES, status_label=STATUS_LABEL, fmt_dt=fmt_dt, peso=peso, base=base,
                   channels=D.channel_options(D.primary_guild()), img_map=img_map, can_upload=bool(B.ASSET_CHANNEL_ID), mail_ready=mail_ready(),
-                  pay_methods=PAY_METHODS, merch_count=len(run_on_bot(B.get_config(), 15)["merch"]["products"]))
+                  zones=ZONES, pay_methods=PAY_METHODS, merch_count=len(run_on_bot(B.get_config(), 15)["merch"]["products"]))
 
 
 @admin_bp.route("/admin/shop/order/<oid>")
@@ -965,6 +1011,15 @@ def admin_order_do(oid):
             o["history"].append({"ts": now_ts(), "status": "note", "by": by, "note": f"Seller changed from {old} to {o['seller'].get('name') or 'Direct'}"})
             STORE.save(o)
             return D.back((True, "Seller updated."), to)
+        if act == "fee":
+            if o["status"] not in ("awaiting_payment", "payment_submitted"):
+                raise ValueError("The fee can only be changed before payment is confirmed.")
+            new = _money("fee")
+            old = o["fee"]
+            o["fee"], o["total"] = new, o["subtotal"] + new
+            o["history"].append({"ts": now_ts(), "status": "note", "by": by, "note": f"Shipping fee changed from {peso(old)} to {peso(new)}. New total {peso(o['total'])}"})
+            STORE.save(o)
+            return D.back((True, f"Shipping fee is now {peso(new)}. Tell the buyer the new total ({peso(o['total'])}). Their order page already shows it."), to)
         if act == "note":
             o["admin_note"] = _form("note", 600)
             STORE.save(o)
@@ -1035,7 +1090,7 @@ def admin_product_save():
         opts = [x.strip()[:30] for x in re.split(r"[,\n]", _form("options", 300)) if x.strip()][:20]
         pid = _form("id", 40)
         data = {"name": name, "price": price, "options": opts, "option_label": _form("option_label", 20), "description": _form("description", 300),
-                "image": _form("image", 300), "max_qty": max(1, min(50, _money("max_qty", 10) or 10)), "available": bool(request.form.get("available"))}
+                "image": _form("image", 300), "max_qty": max(1, min(50, _money("max_qty", 10) or 10)), "weight": max(0, _money("weight", 0)), "available": bool(request.form.get("available"))}
 
         def f(s):
             if pid and pid != "new":
@@ -1110,8 +1165,10 @@ def admin_settings():
             open=bool(F.get("open")), name=_form("name", 60) or DEFAULTS["name"], tagline=_form("tagline", 200),
             notify_channel=_form("notify_channel", 25),
             payment=dict(qr=_form("qr", 300), method=_form("pay_method", 30) or "GCash", number=_form("number", 40), account_name=_form("account_name", 60), note=_form("pay_note", 200)),
-            delivery=dict(pickup=bool(F.get("pickup")), delivery=bool(F.get("delivery")), fee=_money("fee"), pickup_note=_form("pickup_note", 200), delivery_note=_form("delivery_note", 200)),
+            delivery=dict(pickup=bool(F.get("pickup")), delivery=bool(F.get("delivery")), pickup_note=_form("pickup_note", 200), delivery_note=_form("delivery_note", 200)),
             email=dict(on=bool(F.get("email_on")), from_name=_form("from_name", 40) or "The Door Stoppers", reply_to=_form("reply_to", 120)))
+        vals["shipping"] = dict(courier=_form("courier", 40), free_over=_money("free_over"), default_weight=max(50, _money("default_weight", 300) or 300),
+                                rates={z: {"base": _money(f"base_{z}"), "extra": _money(f"extra_{z}")} for z, _n in ZONES})
         if not (vals["delivery"]["pickup"] or vals["delivery"]["delivery"]):
             raise ValueError("Turn on pickup, delivery, or both.")
 
