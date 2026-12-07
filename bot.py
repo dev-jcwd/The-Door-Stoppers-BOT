@@ -23,8 +23,17 @@ def home():
     return "Bot is awake and running!"
 
 def run_server():
+    import logging
+    # Request logs contain private links (order pages, login codes), so keep them out of the logs.
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)
+    logging.getLogger("waitress").setLevel(logging.ERROR)
     port = int(os.environ.get("PORT", 8080))
-    app.run(host='0.0.0.0', port=port)
+    try:
+        from waitress import serve  # production web server
+        serve(app, host="0.0.0.0", port=port, threads=8, max_request_body_size=30 * 1024 * 1024, ident="tds")
+    except ImportError:
+        print("waitress isn't installed, so the built-in Flask server is being used. Add 'waitress' to requirements.txt.")
+        app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False)
 
 def keep_alive():
     t = Thread(target=run_server)
@@ -244,7 +253,7 @@ def sync_order_to_google(
                 else:
                     print(f"Apps Script Error: {res_json.get('message')}")
             else:
-                print(f"Apps Script HTTP Error {res.status_code}: {res.text}")
+                print(f"Apps Script HTTP Error {res.status_code}")
         except Exception as e:
             print(f"Error calling Google Apps Script bridge: {e}")
 
