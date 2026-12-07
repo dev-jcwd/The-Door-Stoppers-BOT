@@ -1292,36 +1292,74 @@ async def on_member_update(before, after):
             await gen_chat.send(embed=embed)
 
 
-# --- Payment QR Command (Linked to Google Sheets Settings Tab) ---
+# --- Payment QR Command ---
+# Uses the QR codes you upload in the dashboard (Shop > Settings > Payment). Those never expire.
+# If none are uploaded there, it falls back to the links in the Google Sheets "Settings" tab (B1 = main, B2 = backup).
+def _sheet_payment_links():
+    gc = gspread.service_account(filename='google_credentials.json')
+    ws = gc.open_by_key(GOOGLE_SHEET_ID).worksheet("Settings")
+    return ws.acell('B1').value, ws.acell('B2').value
+
+def _download_image(url):
+    r = requests.get(url, timeout=15)
+    r.raise_for_status()
+    data = r.content
+    if len(data) > 8 * 1024 * 1024:
+        raise ValueError("image too large")
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return data, "png"
+    if data[:3] == b"\xff\xd8\xff":
+        return data, "jpg"
+    if data[:4] == b"GIF8":
+        return data, "gif"
+    if data[8:12] == b"WEBP":
+        return data, "webp"
+    raise ValueError("not an image")
+
 @bot.command()
 async def payment(ctx, option: str = "1"):
+    backup = str(option).strip() in ("2", "backup")
+    url = ""
     try:
-        gc = gspread.service_account(filename='google_credentials.json')
-        sh = gc.open_by_key(GOOGLE_SHEET_ID)
-        settings_sheet = sh.worksheet("Settings")
-
-        primary_link = settings_sheet.acell('B1').value
-        backup_link = settings_sheet.acell('B2').value
+        cfg = await get_config()
+        pay = ((cfg.get("shop") or {}).get("payment")) or {}
+        ref = (pay.get("qr2") if backup else pay.get("qr")) or ""
+        if ref:
+            url = await resolve_image(ref)
     except Exception as e:
-        await ctx.send("Error connecting to the Settings tab in Google Sheets. Please make sure the 'Settings' tab exists.")
-        print(f"Sheets Error: {e}")
+        print(f"Payment: could not read the shop QR settings ({e})")
+    if not url:
+        try:
+            primary, secondary = await asyncio.to_thread(_sheet_payment_links)
+            url = (secondary if backup else primary) or ""
+        except Exception as e:
+            print(f"Payment: could not read the Settings tab ({e})")
+    if not url:
+        await ctx.send("There's no payment QR set up yet. An admin can upload one in the dashboard under Shop → Settings → Payment.")
         return
 
-    if option == "2":
+    if backup:
         embed = discord.Embed(
             title="Backup Payment Method",
             description="Please use this backup QR code to proceed with your payment. Once paid, please send a screenshot of your receipt here!",
             color=0x000000
         )
-        embed.set_image(url=backup_link)
     else:
         embed = discord.Embed(
             title="QRph Payment",
             description="Please scan the QRph code below to proceed with your payment (works for GCash, Maya, and banking apps). Once paid, please send a screenshot of your receipt here!",
             color=0x00529B
         )
-        embed.set_image(url=primary_link)
-
+    # Send the picture as an upload so it can never expire the way a copied Discord link does.
+    try:
+        data, ext = await asyncio.to_thread(_download_image, url)
+        fname = f"payment-qr.{ext}"
+        embed.set_image(url=f"attachment://{fname}")
+        await ctx.send(embed=embed, file=discord.File(io.BytesIO(data), filename=fname))
+        return
+    except Exception as e:
+        print(f"Payment: could not upload the QR image, linking it instead ({e})")
+    embed.set_image(url=url)
     await ctx.send(embed=embed)
 
 
