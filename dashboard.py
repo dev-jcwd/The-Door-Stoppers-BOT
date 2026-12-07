@@ -17,6 +17,9 @@ import base64
 import functools
 import hashlib
 import hmac
+import time
+import collections
+import threading
 import io
 import json
 import math
@@ -99,17 +102,63 @@ def register(app, bot_module):
             print(f"Shop could not start: {e}")
 
 
+# --- Rate limiting for every request (per visitor address, kept in memory) ---
+_RL = {}
+_RL_LOCK = threading.Lock()
+_RL_RULES = (  # (path prefix or "", methods, limit, seconds)
+    ("/login", None, 12, 300),
+    ("/callback", None, 12, 300),
+    ("/shop/checkout", ("POST",), 40, 600),
+    ("", ("POST", "PUT", "PATCH", "DELETE"), 90, 60),
+    ("", None, 300, 60),
+)
+_RL_SKIP = ("/admin/assets/", "/shop/assets/")
+
+def _client_ip():
+    return (request.headers.get("CF-Connecting-IP") or request.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
+            or request.remote_addr or "?")[:45]
+
+@bp.before_app_request
+def _rate_limit():
+    if request.path.startswith(_RL_SKIP):
+        return None
+    ip, now = _client_ip(), time.time()
+    with _RL_LOCK:
+        if len(_RL) > 20000:
+            _RL.clear()
+        for i, (prefix, methods, limit, per) in enumerate(_RL_RULES):
+            if request.path.startswith(prefix) and (methods is None or request.method in methods):
+                q = _RL.setdefault((i, ip), collections.deque())
+                while q and q[0] < now - per:
+                    q.popleft()
+                if len(q) >= limit:
+                    return Response("Too many requests. Please wait a minute and try again.", status=429, headers={"Retry-After": str(per)})
+                q.append(now)
+    return None
+
+
 @bp.after_app_request
 def _headers(resp):
+    # Applies to every page, including the shop and the bot's home page.
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "same-origin")
+    resp.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    resp.headers.pop("Server", None)
     if request.path.startswith("/shop") or request.path == "/robots.txt":
         return resp
     resp.headers["X-Frame-Options"] = "DENY"
-    resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"
-    resp.headers["Referrer-Policy"] = "same-origin"
+    resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
+    resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
     if request.path.startswith(("/admin", "/login", "/callback", "/logout")) and "/assets/" not in request.path:
         resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@bp.app_errorhandler(500)
+def _server_error(_e):
+    return "Something went wrong on our side. Please try again in a moment.", 500
 
 
 @bp.app_errorhandler(413)
