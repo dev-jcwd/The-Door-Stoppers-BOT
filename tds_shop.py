@@ -325,9 +325,11 @@ def _email_page(title, intro_lines, rows, button, link, s):
     btn = (f'<p style="margin:26px 0"><a href="{e(link)}" style="background:#F4B63F;color:#1A1521;text-decoration:none;font-weight:700;'
            f'padding:14px 26px;border-radius:10px;display:inline-block">{e(button)}</a></p>') if link else ""
     intro = "".join(f'<p style="margin:0 0 12px;line-height:1.55">{e(x)}</p>' for x in intro_lines)
+    base = site_url()
+    logo = (f'<img src="{e(base)}/shop/assets/logo.png" width="34" height="48" alt="" style="vertical-align:middle;margin-right:14px;border:0">') if base else ""
     return (f'<div style="background:#f3f0f7;padding:28px 12px;font-family:Arial,Helvetica,sans-serif;color:#1A1521">'
             f'<div style="max-width:520px;margin:auto;background:#fff;border-radius:14px;overflow:hidden">'
-            f'<div style="background:#1A1521;color:#F4B63F;padding:18px 26px;font-size:18px;font-weight:700">{e(s["name"])}</div>'
+            f'<div style="background:#1A1521;color:#F4B63F;padding:16px 26px;font-size:18px;font-weight:700">{logo}<span style="vertical-align:middle">{e(s["name"])}</span></div>'
             f'<div style="padding:26px"><h2 style="margin:0 0 14px;font-size:21px">{e(title)}</h2>{intro}'
             f'<table style="width:100%;border-top:1px solid #e6e1ee;margin-top:14px;font-size:14px">{rows_html}</table>{btn}'
             f'<p style="margin:0;font-size:12px;color:#8a8496">Keep this email. The button above is your private order page.</p></div></div></div>')
@@ -388,6 +390,37 @@ def email_buyer(o, kind, extra="", s=None):
     ok, msg = send_email(o["buyer"]["email"], subj, h, t, s)
     o["history"].append({"ts": now_ts(), "status": "email", "by": "system", "note": f"Email '{kind}': {'sent' if ok else 'not sent, ' + msg}"})
     return ok, msg
+
+
+SELLER_TEXT = {
+    "placed": ("New order from your link", "Someone just ordered through your seller link. It's waiting for payment."),
+    "payment_submitted": ("Payment reference sent", "The buyer sent their payment reference number. The band will check it and confirm."),
+    "paid": ("Payment confirmed", "Payment for this order was confirmed. It counts as a sale for you."),
+    "preparing": ("Order is being prepared", "The band is packing this order."),
+    "shipped": ("Order shipped", "This order is on its way to the buyer."),
+    "ready_pickup": ("Order ready for pickup", "This order is ready for the buyer to pick up."),
+    "completed": ("Order completed", "This order is complete. Thank you!"),
+    "not_found": ("Payment not found yet", "The band couldn't find the buyer's payment, so it's back to waiting for payment."),
+    "cancelled": ("Order cancelled", "This order was cancelled."),
+}
+
+
+def email_seller(o, kind, s=None):
+    """Tell the seller whose link was used. Sellers see the order number, items and buyer's first name only."""
+    s = s or cfg()
+    sel = seller_by_code(s, o["seller"].get("code"))
+    if not sel or not sel.get("email") or kind not in SELLER_TEXT:
+        return False, "No seller email."
+    head, line = SELLER_TEXT[kind]
+    rows = [("Order", o["id"]), ("Buyer", (o["buyer"]["name"].split() or ["-"])[0]), ("Status", STATUS_LABEL.get(o["status"], o["status"]))]
+    for i in o["items"]:
+        rows.append((f"{i['qty']} × {i['name']}" + (f" ({i['option']})" if i.get("option") else ""), peso(i["line"])))
+    rows.append(("Order total", peso(o["total"])))
+    lines = [f"Hi {sel['name']},", line]
+    subj = f"{head}: {o['id']}"
+    html_body = _email_page(head, lines, rows, "", "", s)
+    text = "\n\n".join(lines) + "\n\n" + "\n".join(f"{k}: {v}" for k, v in rows) + "\n"
+    return send_email(sel["email"], subj, html_body, text, s)
 
 
 def _bg(fn, *a):
@@ -553,6 +586,8 @@ def admin_set_status(oid, status, by, note="", courier="", number="", email=True
     if email and status in EMAIL_ON and status != old:
         ok, m = email_buyer(o, status, (note or "").strip())
         msg += " Email sent to the buyer." if ok else f" Email not sent: {m}"
+    if status != old and status in SELLER_TEXT:
+        _bg(email_seller, o, status)
     STORE.save(o)
     return True, msg
 
@@ -567,6 +602,7 @@ def admin_payment_not_found(oid, by, note=""):
     o["payment"] = {}
     ok, m = email_buyer(o, "not_found", note)
     STORE.save(o)
+    _bg(email_seller, o, "not_found")
     return True, "Moved back to awaiting payment. " + ("Email sent to the buyer." if ok else f"Email not sent: {m}")
 
 
@@ -809,6 +845,7 @@ def shop_checkout():
             limited("order", 8)     # only real orders count toward the order limit
             _bg(lambda: (email_buyer(o, "placed", "", s), STORE.save(o)))
             _bg(notify_discord, o, f"🛍️ New order {o['id']}", 0xF4B63F)
+            _bg(email_seller, o, "placed")
             return redirect(f"/shop/order/{o['token']}?new=1")
         except ValueError as e:
             err = str(e)
@@ -850,6 +887,7 @@ def shop_pay(token):
     except ValueError as e:
         return redirect(base + "?e=" + str(e))
     _bg(notify_discord, o, f"💸 Payment reference for {o['id']}", 0x23855A)
+    _bg(email_seller, o, "payment_submitted")
     return redirect(base + "?ok=1")
 
 
@@ -876,6 +914,33 @@ def shop_css():
 def shop_js():
     import tds_shop_ui
     return Response(tds_shop_ui.JS, mimetype="application/javascript", headers={"Cache-Control": "public, max-age=3600"})
+
+
+_LOGO_PNG = {}
+
+
+@bp.route("/shop/assets/logo.png")
+def shop_logo_png():
+    """PNG version of the door logo for emails (email apps don't show SVG)."""
+    if "b" not in _LOGO_PNG:
+        from PIL import Image, ImageDraw
+        k, w, h = 8, 34, 48
+        im = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        c, lw = (244, 182, 63, 255), 3 * k // 2
+        W, H = w * k, h * k
+        d.rectangle([lw, lw, W - lw, H - lw], outline=c, width=lw)
+        for a, b in ((0.13, 0.47), (0.52, 0.86)):
+            p1, p2 = (W * 0.2, H * a), (W * 0.8, H * b)
+            d.rectangle([p1, p2], outline=c, width=lw)
+            d.line([p1, p2], fill=c, width=lw)
+            d.line([(p2[0], p1[1]), (p1[0], p2[1])], fill=c, width=lw)
+        r = H * 0.03
+        d.ellipse([W * 0.88 - r, H * 0.5 - r, W * 0.88 + r, H * 0.5 + r], outline=c, width=lw)
+        out = io.BytesIO()
+        im.resize((w * 3, h * 3), Image.LANCZOS).save(out, "PNG")
+        _LOGO_PNG["b"] = out.getvalue()
+    return Response(_LOGO_PNG["b"], mimetype="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @bp.route("/shop/assets/logo.svg")
@@ -1048,6 +1113,9 @@ def admin_seller_save():
             raise ValueError("Enter the seller's name.")
         code = slug(_form("code", 24) or name)
         old = _form("old", 24)
+        email = _form("email", 120).lower()
+        if not re.fullmatch(r"[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}", email):
+            raise ValueError("Enter the seller's email address. Their order alerts are sent there.")
 
         def f(s):
             if any(x["code"] == code and x["code"] != old for x in s["sellers"]):
@@ -1055,11 +1123,11 @@ def admin_seller_save():
             if old:
                 for x in s["sellers"]:
                     if x["code"] == old:
-                        x["code"], x["name"] = code, name
+                        x["code"], x["name"], x["email"] = code, name, email
             else:
                 if len(s["sellers"]) >= 12:
                     raise ValueError("You can have up to 12 sellers.")
-                s["sellers"].append({"code": code, "name": name})
+                s["sellers"].append({"code": code, "name": name, "email": email})
         mutate(f)
         return D.back((True, f"Saved {name}. Their link is {site_url()}/shop/s/{code}"), "/admin/shop?tab=sellers")
     except ValueError as e:
