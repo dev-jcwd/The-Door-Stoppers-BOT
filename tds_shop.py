@@ -70,7 +70,7 @@ DEFAULTS = {
     "tagline": "Official merch from the band. Pick what you like, pay with GCash, and track your order here.",
     "products": [],
     "sellers": [],          # {"code": "mel", "name": "Mel"}
-    "payment": {"qr": "", "method": "GCash", "number": "", "account_name": "", "note": ""},
+    "payment": {"qr": "", "qr2": "", "method": "GCash", "number": "", "account_name": "", "note": ""},
     "delivery": {"pickup": True, "delivery": True, "fee": 0, "pickup_note": "We'll message you where and when to pick it up.",
                  "delivery_note": "Shipping fee is added to your total."},
     "email": {"on": True, "from_name": "The Door Stoppers", "reply_to": ""},
@@ -761,12 +761,12 @@ def shop_seller_link(code):
 @bp.route("/shop/img/<key>")
 def shop_img(key):
     s = cfg()
-    if key == "qr":
-        # the payment QR is only shown to people who have an order link
+    if key in ("qr", "qr2"):
+        # the payment QR codes are only shown to people who have an order link
         o = STORE.by_token(request.args.get("t", ""))
         if not o:
             abort(404)
-        ref = s["payment"].get("qr")
+        ref = s["payment"].get(key)
     else:
         p = next((x for x in s["products"] if x["id"] == key), None)
         ref = p.get("image") if p else None
@@ -779,7 +779,7 @@ def shop_img(key):
     if not data:
         abort(404)
     r = Response(data, mimetype=ctype)
-    r.headers["Cache-Control"] = "private, max-age=600" if key == "qr" else "public, max-age=600"
+    r.headers["Cache-Control"] = "private, max-age=600" if key in ("qr", "qr2") else "public, max-age=600"
     return r
 
 
@@ -829,7 +829,7 @@ def shop_order(token):
     steps = ["Order placed", "Payment", "Confirmed", "Packing", "On its way" if o["delivery"]["method"] == "delivery" else "Ready", "Done"]
     stage = {"awaiting_payment": 1, "payment_submitted": 1, "paid": 2, "preparing": 3, "shipped": 4, "ready_pickup": 4, "completed": 5}.get(o["status"], 0)
     return render_template("shop_order.html", **_ctx(s, o=o, steps=steps, stage=stage, ft=form_token(), methods=PAY_METHODS, status_label=STATUS_LABEL, fmt_dt=fmt_dt,
-                                                   error=request.args.get("e"), ok=request.args.get("ok"), has_qr=bool(s["payment"].get("qr"))))
+                                                   error=request.args.get("e"), ok=request.args.get("ok"), has_qr=bool(s["payment"].get("qr")), has_qr2=bool(s["payment"].get("qr2"))))
 
 
 @bp.route("/shop/order/<token>/pay", methods=["POST"])
@@ -961,7 +961,7 @@ def admin_shop():
         shown = [o for o in shown if (o["seller"].get("code") or "") == f_seller]
     if q:
         shown = [o for o in shown if q in o["id"].lower() or q in o["buyer"]["name"].lower() or q in o["buyer"]["email"] or q in (o.get("payment") or {}).get("ref", "").lower()]
-    refs = [p.get("image") for p in s["products"]] + [s["payment"].get("qr")]
+    refs = [p.get("image") for p in s["products"]] + [s["payment"].get("qr"), s["payment"].get("qr2")]
     img_map = run_on_bot(D._img_map(refs), 60)
     base = site_url()
     return D.page("shop_admin.html", active="shop", tab=tab, s=s, orders=shown[:300], total_orders=len(orders), stats=stats,
@@ -1164,7 +1164,7 @@ def admin_settings():
         vals = dict(
             open=bool(F.get("open")), name=_form("name", 60) or DEFAULTS["name"], tagline=_form("tagline", 200),
             notify_channel=_form("notify_channel", 25),
-            payment=dict(qr=_form("qr", 300), method=_form("pay_method", 30) or "GCash", number=_form("number", 40), account_name=_form("account_name", 60), note=_form("pay_note", 200)),
+            payment=dict(qr=_form("qr", 300), qr2=_form("qr2", 300), method=_form("pay_method", 30) or "GCash", number=_form("number", 40), account_name=_form("account_name", 60), note=_form("pay_note", 200)),
             delivery=dict(pickup=bool(F.get("pickup")), delivery=bool(F.get("delivery")), pickup_note=_form("pickup_note", 200), delivery_note=_form("delivery_note", 200)),
             email=dict(on=bool(F.get("email_on")), from_name=_form("from_name", 40) or "The Door Stoppers", reply_to=_form("reply_to", 120)))
         vals["shipping"] = dict(courier=_form("courier", 40), free_over=_money("free_over"), default_weight=max(50, _money("default_weight", 300) or 300),
