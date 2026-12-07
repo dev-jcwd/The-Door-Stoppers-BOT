@@ -113,6 +113,14 @@ footer{margin-top:auto;border-top:1px solid var(--line);padding:26px 0 34px;colo
 footer .wrap{display:flex;gap:18px;justify-content:space-between;flex-wrap:wrap}
 @media(max-width:820px){.two{grid-template-columns:1fr}.aside{position:static}.find form{grid-template-columns:1fr}.steps li{font-size:11px}.nav a:not(.cartbtn){display:none}.hero{padding-top:34px}}
 @media(max-width:520px){.split,.choice{grid-template-columns:1fr}.steps{grid-template-columns:repeat(3,1fr);row-gap:20px}.steps li::after{display:none}.brand span{max-width:130px}}
+.success{text-align:center;padding:44px 0 8px}
+.success .lab{color:var(--dim);font-weight:700;font-size:15px}
+.success .num{font-family:var(--display);font-weight:800;line-height:1;color:var(--brass);font-size:clamp(46px,13vw,128px);letter-spacing:-.03em;margin:6px 0 10px;word-break:break-all}
+.success h1{font-size:clamp(28px,5vw,44px);margin:6px 0 10px}
+.success p{color:var(--dim);max-width:58ch;margin:0 auto 14px;font-size:17px}
+.success .tick{display:inline-grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#15301F;border:1px solid #2B6B47;color:#B8F0D2;font-size:28px;font-weight:800;margin-bottom:8px}
+.terms{margin:0;padding-left:20px;display:grid;gap:8px;color:var(--dim)}.terms b{color:var(--tx)}
+.flinks{display:flex;gap:14px;flex-wrap:wrap}.flinks a{font-weight:700}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto}}
 """
 
@@ -198,7 +206,7 @@ BASE = r"""<!doctype html>
 </div></header>
 {% if seller %}<div class="seller"><div class="wrap"><i></i>You're shopping with {{ seller.name }}. Your order will be credited to them.</div></div>{% endif %}
 {% block body %}{% endblock %}
-<footer><div class="wrap"><span>© The Door Stoppers. Payments are made in your own GCash or bank app. We never see your card or login details.</span><span>We only use your details to deliver your order.</span></div></footer>
+<footer><div class="wrap"><span class="flinks">Contact us: {% for n, k in [('TikTok','tiktok'),('Instagram','instagram'),('Facebook','facebook')] if shop.contact[k] %}<a href="{{ shop.contact[k] }}" target="_blank" rel="noopener noreferrer">{{ n }}</a>{% endfor %}<a href="/shop/report">Report a problem</a></span><span>© The Door Stoppers. Payments are made in your own GCash or bank app. We never see your card or login details.</span><span>We only use your details to deliver your order.</span></div></footer>
 <div class="flash" role="status"></div>
 <script id="catalog" type="application/json">{{ catalog|tojson if catalog is defined else '[]' }}</script>
 <script src="/shop/assets/shop.js?v={{ v }}" defer></script></body></html>"""
@@ -252,7 +260,8 @@ CHECKOUT = r"""{% extends "shop_base.html" %}{% set page = "checkout" %}{% block
   <script id="ship" type="application/json">{{ ship|tojson }}</script>
   <div class="field" style="margin:16px 0 0"><label for="no">Note for us (optional)</label><textarea id="no" name="note" maxlength="300" style="min-height:64px">{{ f.get('note','') }}</textarea></div></div>
  <button class="btn block" type="submit"><i class="knob"></i>Place order and show payment QR</button>
- <p style="color:var(--dim);font-size:13.5px;margin:0">You'll pay in your own GCash or bank app. You won't be charged until you scan and send the payment yourself.</p>
+ <p style="color:var(--dim);font-size:13.5px;margin:0">You'll pay in your own GCash or bank app. You won't be charged until you scan and send the payment yourself. By placing your order you agree to the shop rights &amp; terms below.</p>
+ <details class="more"><summary>Shop rights &amp; terms</summary><ul class="terms" style="margin-top:12px">{% for l in shop.terms.split('\n') if l.strip() %}<li>{{ l }}</li>{% endfor %}</ul></details>
 </form>
 <aside class="aside panel"><h2>Your cart</h2><p class="hint">Prices are confirmed when you place the order.</p>
  <div id="cartlist" class="lines"></div>
@@ -265,17 +274,24 @@ ORDER = r"""{% extends "shop_base.html" %}{% set page = "order" %}{% block title
 {% block meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
 {% block body %}
 {% set st = o.status %}
-<div class="wrap"><div class="ohead">
+{% set done = (st == 'payment_submitted') %}
+<div class="wrap">
+{% if done %}<div class="success" role="status"><div class="tick" aria-hidden="true">✓</div>
+ <div class="lab">Your order number</div><div class="num">{{ o.id }}</div>
+ <button type="button" class="btn ghost sm" data-copy="{{ o.id }}">Copy order number</button>
+ <h1 style="margin-top:22px">Payment successful!</h1>
+ <p>Thank you, {{ o.buyer.name.split()[0] }}! We got your reference number <b style="color:var(--tx)">{{ o.payment.ref }}</b>. The shop is now checking it against the payment we received, and we'll email you at {{ o.buyer.email }} once it's confirmed.</p></div>
+ <div class="panel" style="max-width:760px;margin:18px auto 0"><h2>Shop rights &amp; terms</h2><p class="hint">Please read these. They're part of your order.</p><ul class="terms">{% for l in shop.terms.split('\n') if l.strip() %}<li>{{ l }}</li>{% endfor %}</ul></div>{% endif %}
+<div class="ohead">
  <span class="badge {{ 'good' if st in ['paid','preparing','shipped','ready_pickup','completed'] else 'bad' if st=='cancelled' else '' }}">{{ status_label[st] }}</span>
- <h1 style="margin-top:12px">Order {{ o.id }}</h1><p>Placed {{ fmt_dt(o.created) }} · {{ o.buyer.name }}{% if o.seller.name %} · Sold by {{ o.seller.name }}{% endif %}</p>
+ {% if not done %}<h1 style="margin-top:12px">Order {{ o.id }}</h1>{% endif %}<p style="{{ 'margin-top:12px' if done }}">Placed {{ fmt_dt(o.created) }} · {{ o.buyer.name }}{% if o.seller.name %} · Sold by {{ o.seller.name }}{% endif %}</p>
  <ol class="steps {{ 'cancel' if st=='cancelled' }}" aria-label="Order progress">{% for s in steps %}<li class="{{ 'done' if loop.index0 <= stage }}{{ ' now' if loop.index0 == stage }}">{{ s }}</li>{% endfor %}</ol></div>
 <div class="two">
  <div class="stack">
  {% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
- {% if ok %}<div class="okbox" role="status">Thank you! We got your reference number and we're checking the payment. We'll email you once it's confirmed.</div>{% endif %}
 
  {% if st in ['awaiting_payment','payment_submitted'] %}
- <div class="panel"><h2>1. Pay with {{ shop.payment.method or 'GCash' }}</h2><p class="hint">Open your {{ shop.payment.method or 'GCash' }} or bank app, scan this QR, and send exactly the amount below.</p>
+ {% if st=='awaiting_payment' %}<div class="panel"><h2>1. Pay with {{ shop.payment.method or 'GCash' }}</h2><p class="hint">Open your {{ shop.payment.method or 'GCash' }} or bank app, scan this QR, and send exactly the amount below.</p>
   <div class="qrbox">{% if has_qr %}<img src="/shop/img/qr?t={{ o.token }}&v={{ v }}" alt="Payment QR code">
    <a class="btn ghost sm" href="/shop/img/qr?t={{ o.token }}&v={{ v }}" download="TDS-payment-qr.png">Save QR to my phone</a>{% else %}<p style="color:var(--dim)">The QR code isn't ready yet. Please message us and we'll send it.</p>{% endif %}
    <div class="amount">{{ o.total|peso }}</div>
@@ -283,7 +299,8 @@ ORDER = r"""{% extends "shop_base.html" %}{% set page = "order" %}{% block title
    {% if shop.payment.note %}<p style="color:var(--dim);margin:0">{{ shop.payment.note }}</p>{% endif %}
    {% if has_qr2 %}<details class="more"><summary>Can't scan? Use the backup QR</summary><div class="qrbox"><img src="/shop/img/qr2?t={{ o.token }}&v={{ v }}" alt="Backup payment QR code"><a class="btn ghost sm" href="/shop/img/qr2?t={{ o.token }}&v={{ v }}" download="TDS-backup-qr.png">Save backup QR</a><p style="color:var(--dim);margin:0;font-size:14px">Send exactly {{ o.total|peso }} and keep the reference number.</p></div></details>{% endif %}</div></div>
 
- <div class="panel"><h2>2. Send us your reference number</h2><p class="hint">After paying, copy the <b>reference number</b> from your receipt and enter it below. We use it to find your payment.</p>
+ {% endif %}
+ <div class="panel"><h2>{{ '2. Send us your reference number' if st=='awaiting_payment' else 'Typed it wrong? Fix your reference number' }}</h2><p class="hint">{{ 'After paying, copy the reference number from your receipt and enter it below. We use it to find your payment.' if st=='awaiting_payment' else 'If you made a mistake, send the right number here and we will check that one instead.' }}</p>
   {% if st=='payment_submitted' %}<div class="okbox">You sent reference <b>{{ o.payment.ref }}</b>. You can fix it below if it's wrong.</div>{% endif %}
   <form id="payform" method="post" action="/shop/order/{{ o.token }}/pay"><input type="hidden" name="ft" value="{{ ft }}">
    <div class="hp" aria-hidden="true"><input type="text" name="website" tabindex="-1" autocomplete="off"></div>
@@ -291,7 +308,7 @@ ORDER = r"""{% extends "shop_base.html" %}{% set page = "order" %}{% block title
    <div class="field"><label for="am">Amount you sent (₱)</label><input id="am" name="amount" type="number" min="1" step="1" inputmode="numeric" value="{{ o.payment.amount or o.total }}"></div></div>
    <div class="field"><label for="rf">Reference number</label><input id="rf" name="ref" type="text" required maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="e.g. 1234 567 890123" value="{{ o.payment.ref or '' }}"><small>In GCash it's called "Ref No." on the receipt.</small></div>
    <button class="btn block" type="submit"><i class="knob"></i>{{ 'Update reference number' if st=='payment_submitted' else "I've paid. Send reference number" }}</button></form></div>
- {% elif st=='cancelled' %}<div class="panel"><h2>This order was cancelled</h2><p class="hint" style="margin:0">If this is a mistake, reply to your order email and we'll sort it out.</p></div>
+ {% elif st=='cancelled' %}<div class="panel"><h2>This order was cancelled</h2><p class="hint" style="margin:0 0 8px">If you already paid, a full refund will be sent to you.</p><p class="hint" style="margin:0">If this is a mistake, message us on {% for n, k in [('TikTok','tiktok'),('Instagram','instagram'),('Facebook','facebook')] if shop.contact[k] %}<a href="{{ shop.contact[k] }}" target="_blank" rel="noopener noreferrer" style="font-weight:700">{{ n }}</a>{{ ' · ' if not loop.last }}{% endfor %} and we'll sort it out.</p></div>
  {% else %}<div class="panel"><h2>{{ {'paid':'Payment received. Thank you!','preparing':"We're preparing your order",'shipped':'Your order is on its way','ready_pickup':'Ready for pickup','completed':'All done. Thank you!'}[st] }}</h2>
   <p class="hint">{% if st=='ready_pickup' %}{{ shop.delivery.pickup_note }}{% elif st=='shipped' %}Track it with the details below.{% else %}We'll email you at {{ o.buyer.email }} when it moves along.{% endif %}</p>
   {% if o.tracking.courier or o.tracking.number %}<div class="kv"><div><span>Courier</span><b>{{ o.tracking.courier or '-' }}</b></div><div><span>Tracking number</span><b>{{ o.tracking.number or '-' }}</b></div></div>
@@ -305,11 +322,30 @@ ORDER = r"""{% extends "shop_base.html" %}{% set page = "order" %}{% block title
   <div class="sum"><div><span>Items</span><span>{{ o.subtotal|peso }}</span></div>{% if o.delivery.method=='delivery' %}<div><span>Delivery</span><span>{{ o.fee|peso if o.fee else 'Free' }}</span></div>{% endif %}<div class="t"><span>Total</span><span>{{ o.total|peso }}</span></div></div>
   <div class="kv" style="margin-top:16px"><div><span>{{ 'Delivery to' if o.delivery.method=='delivery' else 'Pickup' }}</span><b>{{ o.delivery.address if o.delivery.method=='delivery' else 'We\'ll message you' }}</b></div></div></div>
   <div class="panel"><h2>Keep this page</h2><p class="hint">This private link is how you check your order. Don't share it with anyone.</p><button type="button" class="btn ghost sm" data-copy="url">Copy link</button></div>
+  <div class="panel"><h2>Need help?</h2><p class="hint" style="margin:0">Please message us on {% for n, k in [('TikTok','tiktok'),('Instagram','instagram'),('Facebook','facebook')] if shop.contact[k] %}<a href="{{ shop.contact[k] }}" target="_blank" rel="noopener noreferrer" style="font-weight:700">{{ n }}</a>{{ ' · ' if not loop.last }}{% endfor %}. Replies to order emails aren't read. Or <a href="/shop/report?order={{ o.id }}" style="font-weight:700">report a problem</a> and we'll look into it.</p></div>
  </aside></div></div>
 {% endblock %}"""
 
-TEMPLATES = {"shop_base.html": BASE, "shop_home.html": HOME, "shop_checkout.html": CHECKOUT, "shop_order.html": ORDER}
-V = hashlib.md5((CSS + JS + BASE + HOME + CHECKOUT + ORDER).encode("utf-8")).hexdigest()[:8]
+REPORT = r"""{% extends "shop_base.html" %}{% set page = "report" %}{% block title %}Report a problem · {{ shop.name }}{% endblock %}
+{% block meta %}<meta name="robots" content="noindex">{% endblock %}
+{% block body %}
+<div class="wrap" style="max-width:680px"><div class="ohead"><h1>Report a problem</h1><p>Tell us what went wrong and we'll look into it. You can also message us on {% for n, k in [('TikTok','tiktok'),('Instagram','instagram'),('Facebook','facebook')] if shop.contact[k] %}<a href="{{ shop.contact[k] }}" target="_blank" rel="noopener noreferrer" style="font-weight:700">{{ n }}</a>{{ ', ' if not loop.last }}{% endfor %}.</p></div>
+{% if sent %}<div class="panel" style="margin-bottom:60px"><div class="okbox" role="status" style="margin:0 0 14px">Thank you! Your report was sent to the band.</div><p class="hint" style="margin:0">If you added your email we may write to you there. Otherwise, check your order page for updates.</p><a class="btn" href="/shop" style="margin-top:16px">Back to the shop</a></div>
+{% else %}
+<form method="post" action="/shop/report" class="panel stack" style="margin-bottom:60px">
+ {% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
+ <input type="hidden" name="ft" value="{{ ft }}">
+ <div class="hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+ <div class="field"><label for="is">What happened?</label><textarea id="is" name="issue" required minlength="5" maxlength="1000" placeholder="Tell us the problem in a few words." style="min-height:130px">{{ f.get('issue','') }}</textarea></div>
+ <div class="split"><div class="field"><label for="em">Your email (optional)</label><input id="em" name="email" type="email" maxlength="120" autocomplete="email" value="{{ f.get('email','') }}"><small>Add it if you'd like us to write back.</small></div>
+ <div class="field"><label for="on">Order number (optional)</label><input id="on" name="order" type="text" maxlength="14" autocomplete="off" placeholder="TDS-1001" value="{{ f.get('order','') }}"></div></div>
+ <button class="btn block" type="submit">Send report</button>
+ <p style="color:var(--dim);font-size:13.5px;margin:0">Never type passwords or card numbers here. We'll never ask for them.</p>
+</form>{% endif %}</div>
+{% endblock %}"""
+
+TEMPLATES = {"shop_base.html": BASE, "shop_home.html": HOME, "shop_checkout.html": CHECKOUT, "shop_order.html": ORDER, "shop_report.html": REPORT}
+V = hashlib.md5((CSS + JS + BASE + HOME + CHECKOUT + ORDER + REPORT).encode("utf-8")).hexdigest()[:8]
 
 
 ADMIN = r"""{% extends "base.html" %}
@@ -423,7 +459,14 @@ details.prod summary img{width:44px;height:44px;border-radius:8px;object-fit:cov
 <section class="sheet"><h2>Alerts &amp; email</h2><p class="hint">{% if mail_ready %}Gmail is connected.{% else %}Gmail isn't connected yet, so no emails are sent. Orders still work and you can copy the order link by hand.{% endif %}</p>
  <div class="field"><label>Discord channel for new orders</label>{{ channel_select('notify_channel', channels, s.notify_channel, 'Don\'t post in Discord') }}<p class="hint">The bot posts here when someone orders or sends a reference number. Pick a private staff channel.</p></div>
  <label class="check" style="margin-bottom:16px"><input type="checkbox" name="email_on" value="1" {{ 'checked' if s.email.on }}><span>Email buyers about their order</span></label>
- <div class="split"><div class="field"><label>Sender name</label><input type="text" name="from_name" maxlength="40" value="{{ s.email.from_name }}"></div><div class="field"><label>Replies go to</label><input type="text" name="reply_to" maxlength="120" value="{{ s.email.reply_to }}" placeholder="your email"></div></div></section>
+ <div class="field"><label>Sender name</label><input type="text" name="from_name" maxlength="40" value="{{ s.email.from_name }}"></div>
+ <div class="field"><label>Discord channel for reports</label>{{ channel_select('report_channel', channels, s.report_channel, 'Don\'t post reports in Discord') }}<p class="hint">Buyers can send a report from the shop's "Report a problem" page (what happened, plus an optional email and order number). It's posted here. Pick a private staff channel.</p></div></section>
+<section class="sheet"><h2>Shop rights &amp; terms</h2><p class="hint">Shown to buyers before they order and on the "Payment successful" page. One point per line.</p>
+ <div class="field"><textarea name="terms" rows="8" maxlength="1500">{{ s.terms }}</textarea></div></section>
+<section class="sheet"><h2>Contact links</h2><p class="hint">Shown in every email, on the order page and in the shop footer, so buyers message you there instead of replying to the email.</p>
+ <div class="field"><label>TikTok</label><input type="text" name="c_tiktok" maxlength="200" value="{{ s.contact.tiktok }}" placeholder="https://tiktok.com/@..."></div>
+ <div class="field"><label>Instagram</label><input type="text" name="c_instagram" maxlength="200" value="{{ s.contact.instagram }}" placeholder="https://instagram.com/..."></div>
+ <div class="field"><label>Facebook</label><input type="text" name="c_facebook" maxlength="200" value="{{ s.contact.facebook }}" placeholder="https://facebook.com/..."></div></section>
 <div class="actions"><button class="btn brass">Save settings</button></div></div></form>
 <form method="post" action="/admin/shop/email-test" class="sheet" style="margin-top:20px;max-width:560px">{{ csrf_field() }}<h2>Send a test email</h2><p class="hint">Check that Gmail works before real orders come in.</p>
  <div class="field"><label>Send it to</label><input type="email" name="to" maxlength="120" required placeholder="your own email"></div><div class="actions"><button class="btn ghost">Send test</button></div></form>
@@ -477,4 +520,4 @@ ADMIN_ORDER = r"""{% extends "base.html" %}
 {% endblock %}"""
 
 TEMPLATES.update({"shop_admin.html": ADMIN, "shop_order_admin.html": ADMIN_ORDER})
-V = hashlib.md5((CSS + JS + BASE + HOME + CHECKOUT + ORDER).encode("utf-8")).hexdigest()[:8]
+V = hashlib.md5((CSS + JS + BASE + HOME + CHECKOUT + ORDER + REPORT).encode("utf-8")).hexdigest()[:8]
