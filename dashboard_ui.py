@@ -713,8 +713,8 @@ CAL_JS = r'''(function () {
   function ink(c) { var n = parseInt(c.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#1A1521" : "#fff"; }
   function chip(e) {
     var c = color(e);
-    if (e.all_day) return '<button type="button" class="chip-ev allday" data-id="' + e.id + '" style="--c:' + c + ";--ink:" + ink(c) + '"><span>' + esc(e.title) + "</span></button>";
-    return '<button type="button" class="chip-ev timed" data-id="' + e.id + '" style="--c:' + c + '"><b>' + t12s(e.start) + "</b><span>" + esc(e.title) + "</span></button>";
+    if (e.all_day) return '<button type="button" class="chip-ev allday" data-id="' + esc(e.id) + '" style="--c:' + esc(c) + ";--ink:" + esc(ink(c)) + '"><span>' + esc(e.title) + "</span></button>";
+    return '<button type="button" class="chip-ev timed" data-id="' + esc(e.id) + '" style="--c:' + esc(c) + '"><b>' + t12s(e.start) + "</b><span>" + esc(e.title) + "</span></button>";
   }
 
   function renderTitle() {
@@ -779,7 +779,7 @@ CAL_JS = r'''(function () {
       h += '<div class="wc' + (k === today ? " today" : "") + '" data-date="' + k + '">';
       layout(timed).forEach(function (it) {
         var e = it.e, c = color(e), top = it.a / 60 * HOUR_H, ht = Math.max(22, (it.b - it.a) / 60 * HOUR_H - 2);
-        h += '<button type="button" class="we" data-id="' + e.id + '" style="--c:' + c + ";top:" + top + "px;height:" + ht + "px;left:calc(" + (it.col / it.cols * 100) + "% + 2px);width:calc(" + (100 / it.cols) + '% - 4px)"><b>' + esc(e.title) + "</b><span>" + t12(e.start) + (e.end ? " – " + t12(e.end) : "") + "</span></button>";
+        h += '<button type="button" class="we" data-id="' + esc(e.id) + '" style="--c:' + esc(c) + ";top:" + top + "px;height:" + ht + "px;left:calc(" + (it.col / it.cols * 100) + "% + 2px);width:calc(" + (100 / it.cols) + '% - 4px)"><b>' + esc(e.title) + "</b><span>" + t12(e.start) + (e.end ? " – " + t12(e.end) : "") + "</span></button>";
       });
       h += "</div>";
     });
