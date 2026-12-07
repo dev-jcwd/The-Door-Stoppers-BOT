@@ -14,6 +14,7 @@ Safety notes
 """
 import asyncio
 import base64
+from urllib.parse import urlparse
 import csv
 import html
 import io
@@ -64,6 +65,14 @@ PROVINCE_LIST = sorted(PROVINCES, key=lambda n: (n != "Metro Manila", n))
 # starting rates (pesos): parcel up to 1 kg, then each extra kg. Check these against your courier's rate card.
 DEFAULT_RATES = {"mm": (100, 30), "luzon": (140, 40), "visayas": (160, 45), "mindanao": (180, 50), "island": (220, 60)}
 
+DEFAULT_TERMS = "\n".join([
+    "After you send your reference number, the shop checks it against the payment we received. You'll get an email once it's confirmed.",
+    "The shop may cancel an order if it's needed, for example if an item is sold out or a payment can't be matched.",
+    "If we cancel your order, a full refund of what you paid will be sent to you.",
+    "Keep your order number and your private order link. You'll need them if you contact us.",
+    "Questions or problems? Message us on TikTok, Instagram or Facebook, or use the Report a problem form.",
+])
+
 DEFAULTS = {
     "open": True,
     "name": "The Door Stoppers Merch",
@@ -77,6 +86,10 @@ DEFAULTS = {
     "shipping": {"courier": "J&T Express", "free_over": 0, "default_weight": 300,
                  "rates": {k: {"base": v[0], "extra": v[1]} for k, v in DEFAULT_RATES.items()}},
     "notify_channel": "",
+    "report_channel": "1559322818116591666",   # problem reports from the shop's "Report a problem" form are posted here
+    "contact": {"tiktok": "https://tiktok.com/@the.door.stoppers", "instagram": "https://instagram.com/thedoorstoppers",
+                "facebook": "https://facebook.com/share/1HFReA6rcF/"},
+    "terms": DEFAULT_TERMS,
     "seq": 1000,
 }
 
@@ -132,7 +145,7 @@ def shop_cfg(cfg):
     for k, v in DEFAULTS.items():
         if k not in s:
             s[k] = copy.deepcopy(v)
-    for k in ("payment", "delivery", "email", "shipping"):
+    for k in ("payment", "delivery", "email", "shipping", "contact"):
         for kk, vv in DEFAULTS[k].items():
             s[k].setdefault(kk, copy.deepcopy(vv))
     for z, _n in ZONES:
@@ -301,8 +314,8 @@ def send_email(to, subject, html_body, text_body, s=None):
         sender = os.getenv("GMAIL_SENDER")
         msg["To"], msg["Subject"] = to, subject
         msg["From"] = f"{s['email'].get('from_name') or 'The Door Stoppers'} <{sender}>"
-        if s["email"].get("reply_to"):
-            msg["Reply-To"] = s["email"]["reply_to"]
+        msg["Auto-Submitted"] = "auto-generated"
+        msg["X-Auto-Response-Suppress"] = "All"
         msg.set_content(text_body)
         msg.add_alternative(html_body, subtype="html")
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
@@ -319,6 +332,29 @@ def send_email(to, subject, html_body, text_body, s=None):
         return False, f"Couldn't send: {e}"
 
 
+def contact_links(s):
+    names = (("tiktok", "TikTok"), ("instagram", "Instagram"), ("facebook", "Facebook"))
+    return [(n, s["contact"][k]) for k, n in names if str(s["contact"].get(k) or "").startswith("https://")]
+
+
+def _no_reply_html(s):
+    e = html.escape
+    rep = (site_url() + "/shop/report") if site_url() else ""
+    links = " &middot; ".join(f'<a href="{e(u)}" style="color:#6b3fd1;font-weight:700;text-decoration:none">{e(n)}</a>' for n, u in contact_links(s))
+    return ('<p style="margin:16px 0 0;font-size:13px;line-height:1.5;color:#6b6478"><b>Please don\'t reply to this email.</b> It\'s sent automatically and nobody reads it.'
+            + (f' To reach us, message us on {links}' if links else " To reach us, use the report form") + (f', or <a href="{e(rep)}" style="color:#6b3fd1;font-weight:700;text-decoration:none">report a problem</a>.' if rep else ".") + '</p>')
+
+
+def _no_reply_text(s):
+    out = "\n\nPlease don't reply to this email. It's sent automatically and nobody reads it."
+    cl = contact_links(s)
+    if cl:
+        out += " To reach us, message us here:\n" + "\n".join(f"{n}: {u}" for n, u in cl)
+    if site_url():
+        out += f"\nOr report a problem: {site_url()}/shop/report"
+    return out + "\n"
+
+
 def _email_page(title, intro_lines, rows, button, link, s):
     e = html.escape
     rows_html = "".join(f'<tr><td style="padding:6px 0;color:#6b6478">{e(k)}</td><td style="padding:6px 0;text-align:right;font-weight:600">{e(v)}</td></tr>' for k, v in rows)
@@ -327,12 +363,13 @@ def _email_page(title, intro_lines, rows, button, link, s):
     intro = "".join(f'<p style="margin:0 0 12px;line-height:1.55">{e(x)}</p>' for x in intro_lines)
     base = site_url()
     logo = (f'<img src="{e(base)}/shop/assets/logo.png" width="34" height="48" alt="" style="vertical-align:middle;margin-right:14px;border:0">') if base else ""
+    keep = '<p style="margin:0;font-size:12px;color:#8a8496">Keep this email. The button above is your private order page.</p>' if link else ""
     return (f'<div style="background:#f3f0f7;padding:28px 12px;font-family:Arial,Helvetica,sans-serif;color:#1A1521">'
             f'<div style="max-width:520px;margin:auto;background:#fff;border-radius:14px;overflow:hidden">'
             f'<div style="background:#1A1521;color:#F4B63F;padding:16px 26px;font-size:18px;font-weight:700">{logo}<span style="vertical-align:middle">{e(s["name"])}</span></div>'
             f'<div style="padding:26px"><h2 style="margin:0 0 14px;font-size:21px">{e(title)}</h2>{intro}'
             f'<table style="width:100%;border-top:1px solid #e6e1ee;margin-top:14px;font-size:14px">{rows_html}</table>{btn}'
-            f'<p style="margin:0;font-size:12px;color:#8a8496">Keep this email. The button above is your private order page.</p></div></div></div>')
+            f'{keep}{_no_reply_html(s)}</div></div></div>')
 
 
 def order_email(o, kind, s, extra=""):
@@ -353,7 +390,7 @@ def order_email(o, kind, s, extra=""):
         btn = "Track my order"
     elif kind == "not_found":
         subj, title = f"We couldn't find the payment for order {o['id']}", "We couldn't find your payment yet"
-        lines = [f"Hi {o['buyer']['name']}, we couldn't match the reference number you sent to a payment we received.", extra or "Please double-check the number and send it again on your order page, or reply to this email.", ]
+        lines = [f"Hi {o['buyer']['name']}, we couldn't match the reference number you sent to a payment we received.", extra or "Please double-check the number and send it again on your order page, or message us on TikTok, Instagram or Facebook."]
         btn = "Check my order"
     elif kind == "shipped":
         subj, title = f"Order {o['id']} is on its way", "Your order has shipped"
@@ -375,12 +412,12 @@ def order_email(o, kind, s, extra=""):
         btn = "View my order"
     else:
         subj, title = f"Order {o['id']} was cancelled", "Your order was cancelled"
-        lines = [f"Hi {o['buyer']['name']}, your order was cancelled." + (f" {extra}" if extra else ""), "If this is a mistake, just reply to this email."]
+        lines = [f"Hi {o['buyer']['name']}, your order was cancelled." + (f" {extra}" if extra else ""), "If this is a mistake, message us on TikTok, Instagram or Facebook and we'll sort it out."]
         btn = "View my order"
     if extra and kind in ("paid", "preparing", "shipped", "ready_pickup", "completed"):
         lines.append(extra)
     lines = [x for x in lines if x]
-    text = "\n\n".join(lines) + f"\n\nOrder {o['id']} · Total {peso(o['total'])}\n{btn}: {link}\n"
+    text = "\n\n".join(lines) + f"\n\nOrder {o['id']} · Total {peso(o['total'])}\n{btn}: {link}" + _no_reply_text(s)
     return subj, _email_page(title, lines, rows, btn, link, s), text
 
 
@@ -419,7 +456,7 @@ def email_seller(o, kind, s=None):
     lines = [f"Hi {sel['name']},", line]
     subj = f"{head}: {o['id']}"
     html_body = _email_page(head, lines, rows, "", "", s)
-    text = "\n\n".join(lines) + "\n\n" + "\n".join(f"{k}: {v}" for k, v in rows) + "\n"
+    text = "\n\n".join(lines) + "\n\n" + "\n".join(f"{k}: {v}" for k, v in rows) + _no_reply_text(s)
     return send_email(sel["email"], subj, html_body, text, s)
 
 
@@ -891,6 +928,72 @@ def shop_pay(token):
     return redirect(base + "?ok=1")
 
 
+EMAIL_RE = re.compile(r"[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}")
+
+
+def _post_report(s, text, email, oid):
+    cid = str(s.get("report_channel") or "")
+    if not cid.isdigit():
+        return False
+    o = STORE.get(oid) if oid else None
+
+    async def go():
+        import discord
+        ch = await B._resolve_channel(int(cid))
+        if not ch:
+            raise RuntimeError("The bot can't see the report channel.")
+        e = discord.Embed(title="New report from the shop", color=0xF4B63F, description=discord.utils.escape_markdown(text)[:1800])
+        e.add_field(name="Email", value=discord.utils.escape_markdown(email) if email else "Not given", inline=True)
+        if oid:
+            e.add_field(name="Order", value=f"[{oid}]({site_url_safe()}/admin/shop/order/{oid})" if o else f"{oid} (no such order)", inline=True)
+        else:
+            e.add_field(name="Order", value="Not given", inline=True)
+        e.set_footer(text="Sent from the Report a problem form. Reply by email or on their socials.")
+        await ch.send(embed=e, allowed_mentions=discord.AllowedMentions.none())
+    try:
+        run_on_bot(go(), 20)
+        return True
+    except Exception as ex:
+        print(f"Shop report could not be posted: {ex}")
+        return False
+
+
+@bp.route("/shop/report", methods=["GET", "POST"])
+def shop_report():
+    s = cfg()
+    if request.method == "GET":
+        m = re.fullmatch(r"(?:TDS-?)?(\d{3,8})", (request.args.get("order") or "").strip().upper())
+        return render_template("shop_report.html", **_ctx(s, ft=form_token(), error=None, f={"order": f"TDS-{m.group(1)}" if m else ""}, sent=bool(request.args.get("sent"))))
+    f = request.form
+    if request.content_length and request.content_length > 10000:
+        abort(413)
+    if f.get("website"):
+        return redirect("/shop")
+    text = re.sub(r"[ \t]+", " ", (f.get("issue") or "").replace("\r", "").strip())
+    email = (f.get("email") or "").strip()
+    raw_order = (f.get("order") or "").strip().upper()
+    m = re.fullmatch(r"(?:TDS-?)?(\d{3,8})", raw_order)
+    oid = f"TDS-{m.group(1)}" if m else ""
+    err = None
+    if not token_ok(f.get("ft")):
+        err = "That page expired. Please press the button again."
+    elif len(text) < 5:
+        err = "Tell us what happened, even in a few words."
+    elif len(text) > 1000:
+        err = "That's a bit long. Please keep it under 1,000 characters."
+    elif email and (len(email) > 120 or not EMAIL_RE.fullmatch(email)):
+        err = "That email address doesn't look right. You can also leave it empty."
+    elif raw_order and not m:
+        err = "Order numbers look like TDS-1001. You can also leave it empty."
+    elif limited("report", 5):
+        err = "You've sent several reports just now. Please wait a while, or message us on TikTok, Instagram or Facebook."
+    elif not _post_report(s, text, email, oid):
+        err = "We couldn't send your report right now. Please message us on TikTok, Instagram or Facebook instead."
+    if err:
+        return render_template("shop_report.html", **_ctx(s, ft=form_token(), error=err, f=f, sent=False)), 400
+    return redirect("/shop/report?sent=1")
+
+
 @bp.route("/shop/find", methods=["POST"])
 def shop_find():
     f = request.form
@@ -993,6 +1096,28 @@ def _form(name, n=200):
     if len(v) > n:
         raise ValueError(f"“{name}” is too long (max {n} characters).")
     return v
+
+
+def _terms():
+    lines = [re.sub(r"\s+", " ", l).strip() for l in (request.form.get("terms", "") or "").split("\n")]
+    lines = [l for l in lines if l]
+    if len(lines) > 12 or any(len(l) > 300 for l in lines):
+        raise ValueError("Shop rights & terms: use at most 12 lines of 300 characters each.")
+    return "\n".join(lines) or DEFAULT_TERMS
+
+
+def _social(name, *domains):
+    """A profile link: https only, and only on the platform's own domain. Tracking junk after ? is dropped."""
+    v = _form("c_" + name, 200)
+    if not v:
+        return ""
+    if not v.startswith("http"):
+        v = "https://" + v.lstrip("/")
+    u = urlparse(v)
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or not any(host == d or host.endswith("." + d) for d in domains):
+        raise ValueError(f"The {name.title()} link must start with https:// and be a {domains[0]} address.")
+    return f"https://{host}{u.path}"[:200]
 
 
 def _money(name, default=0):
@@ -1234,7 +1359,9 @@ def admin_settings():
             notify_channel=_form("notify_channel", 25),
             payment=dict(qr=_form("qr", 300), qr2=_form("qr2", 300), method=_form("pay_method", 30) or "GCash", number=_form("number", 40), account_name=_form("account_name", 60), note=_form("pay_note", 200)),
             delivery=dict(pickup=bool(F.get("pickup")), delivery=bool(F.get("delivery")), pickup_note=_form("pickup_note", 200), delivery_note=_form("delivery_note", 200)),
-            email=dict(on=bool(F.get("email_on")), from_name=_form("from_name", 40) or "The Door Stoppers", reply_to=_form("reply_to", 120)))
+            email=dict(on=bool(F.get("email_on")), from_name=_form("from_name", 40) or "The Door Stoppers", reply_to=""),
+            report_channel=_form("report_channel", 25), terms=_terms(),
+            contact=dict(tiktok=_social("tiktok", "tiktok.com"), instagram=_social("instagram", "instagram.com"), facebook=_social("facebook", "facebook.com", "fb.com", "fb.me")))
         vals["shipping"] = dict(courier=_form("courier", 40), free_over=_money("free_over"), default_weight=max(50, _money("default_weight", 300) or 300),
                                 rates={z: {"base": _money(f"base_{z}"), "extra": _money(f"extra_{z}")} for z, _n in ZONES})
         if not (vals["delivery"]["pickup"] or vals["delivery"]["delivery"]):
