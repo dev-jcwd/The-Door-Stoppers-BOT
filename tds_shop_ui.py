@@ -368,11 +368,14 @@ details.prod summary img{width:44px;height:44px;border-radius:8px;object-fit:cov
 {% for x in s.sellers %}{% set r = stats.get(x.code) %}<div class="item" style="grid-template-columns:1fr;margin-bottom:12px"><div><h3>{{ x.name }}</h3>
  <p>{{ r.paid_orders if r else 0 }} paid · {{ peso(r.revenue if r else 0) }} sold{% if r and r.pending %} · {{ r.pending }} waiting{% endif %}</p></div>
  <div class="linkrow"><input type="text" readonly value="{{ base }}/shop/s/{{ x.code }}" onfocus="this.select()"><button type="button" class="btn brass sm" onclick="navigator.clipboard.writeText(this.previousElementSibling.value);this.textContent='Copied';setTimeout(()=>this.textContent='Copy link',1400)">Copy link</button></div>
+ {% if not x.email %}<p class="hint" style="color:var(--bad);margin:10px 0 0">No email yet. Add one so {{ x.name }} gets order alerts.</p>{% endif %}
  <form method="post" action="/admin/shop/sellers/save" class="split" style="margin-top:12px">{{ csrf_field() }}<input type="hidden" name="old" value="{{ x.code }}"><div class="field" style="margin:0"><input type="text" name="name" value="{{ x.name }}" maxlength="40" aria-label="Name"></div><div class="field" style="margin:0"><input type="text" name="code" value="{{ x.code }}" maxlength="24" aria-label="Link name"></div>
+ <div class="field" style="margin:0;grid-column:1/-1"><input type="email" name="email" value="{{ x.email or '' }}" maxlength="120" required placeholder="Seller's email for order alerts" aria-label="Seller email"></div>
  <div class="actions" style="margin:0"><button class="btn ghost sm">Save</button></div></form>
  <form method="post" action="/admin/shop/sellers/delete" data-confirm="Remove {{ x.name }}? Their old orders keep their name, but the link stops crediting them.">{{ csrf_field() }}<input type="hidden" name="code" value="{{ x.code }}"><button class="btn danger sm" style="margin-top:8px">Remove</button></form></div>{% endfor %}</section>
 <form class="sheet" method="post" action="/admin/shop/sellers/save">{{ csrf_field() }}<h2>Add a seller</h2><p class="hint">Their link becomes {{ base }}/shop/s/<b>link-name</b></p>
  <div class="field"><label>Name</label><input type="text" name="name" maxlength="40" required placeholder="e.g. Mel"></div>
+ <div class="field"><label>Email address</label><input type="email" name="email" maxlength="120" required placeholder="name@example.com"><p class="hint">Required. This seller gets an email when someone orders through their link, sends a payment reference, or the order moves along. They only see the order number, items, total and the buyer's first name.</p></div>
  <div class="field"><label>Link name</label><input type="text" name="code" maxlength="24" placeholder="Leave empty to use the name"><p class="hint">Letters, numbers and dashes only. Hard-to-guess is fine.</p></div>
  <div class="actions"><button class="btn brass">Add seller</button></div></form></div>
 
