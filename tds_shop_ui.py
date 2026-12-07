@@ -101,8 +101,9 @@ textarea{resize:vertical;min-height:84px}
 .steps li.now::before{box-shadow:0 0 0 5px rgba(244,182,63,.25)}
 .steps.cancel li{opacity:.4}
 .qrbox{display:grid;gap:14px;justify-items:center;text-align:center;padding:10px 0}
-.qrbox img{width:min(280px,100%);border-radius:14px;background:#fff;padding:10px;display:block}
+.qrbox img{width:min(330px,100%);border-radius:14px;background:#fff;padding:10px;display:block}
 .amount{font:800 34px var(--display);color:var(--brass)}
+.more{width:100%;border-top:1px solid var(--line);padding-top:14px}.more summary{cursor:pointer;font-weight:700;color:var(--brass);list-style:none;text-align:center}.more summary::-webkit-details-marker{display:none}.more[open] summary{margin-bottom:10px}
 .kv{display:grid;gap:0;width:100%;text-align:left}.kv div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line)}.kv div:last-child{border:0}.kv span{color:var(--dim)}.kv b{text-align:right;word-break:break-word}
 .how{margin:0;padding-left:22px;display:grid;gap:8px;color:var(--dim)}.how b{color:var(--tx)}
 .hist{display:grid;gap:12px;margin:0;padding:0;list-style:none}.hist li{display:grid;grid-template-columns:auto 1fr;gap:12px}.hist i{width:10px;height:10px;border-radius:50%;background:var(--brass);margin-top:7px}.hist small{color:var(--dim);display:block}
@@ -147,7 +148,9 @@ if(page==='home'){
 }
 
 if(page==='checkout'){
- var list=$('#cartlist'),form=$('#orderform'),fee=+form.dataset.fee||0;
+ var list=$('#cartlist'),form=$('#orderform'),ship={provinces:[],rates:{},free_over:0},zoneOf={};try{ship=JSON.parse($('#ship').textContent);ship.provinces.forEach(function(p){zoneOf[p[0]]=p[1]})}catch(e){}
+ function weight(){return cart.reduce(function(a,l){return a+cat[l.pid].w*l.qty},0)}
+ function quote(){var pv=$('#prov'),z=pv&&zoneOf[pv.value];if(!z)return null;var r=ship.rates[z],f=r[0]+r[1]*Math.max(0,Math.ceil((weight()-1000)/1000));if(ship.free_over>0&&sub(cart)>=ship.free_over)f=0;return f}
  function draw(){
   list.innerHTML='';
   if(!cart.length){$('#has').classList.add('hidden');$('#none').classList.remove('hidden');return}
@@ -159,11 +162,12 @@ if(page==='checkout'){
    $('.link',row).addEventListener('click',function(){cart.splice(i,1);save(cart);paint();draw()});
    list.appendChild(row)});
   totals()}
- function totals(){var m=($('input[name=method]:checked')||{}).value,f=m==='delivery'?fee:0,s=sub(cart);
-  $('#s-sub').textContent=peso(s);$('#s-fee').textContent=f?peso(f):'Free';$('#s-total').textContent=peso(s+f);
-  $('#addr').classList.toggle('hidden',m!=='delivery');$('#addr textarea').required=(m==='delivery');
+ function totals(){var m=($('input[name=method]:checked')||{}).value,q=m==='delivery'?quote():0,f=q||0,s=sub(cart);
+  $('#s-sub').textContent=peso(s);$('#s-fee').textContent=q===null?'Choose your province':(q?peso(q):'Free');$('#s-total').textContent=q===null?peso(s)+' + shipping':peso(s+f);
+  $('#addr').classList.toggle('hidden',m!=='delivery');$('#addr textarea').required=(m==='delivery');$('#prov').required=(m==='delivery');
   $('#row-fee').classList.toggle('hidden',m!=='delivery')}
  $$('input[name=method]').forEach(function(r){r.addEventListener('change',totals)});
+ var pv=$('#prov');if(pv)pv.addEventListener('change',totals);
  form.addEventListener('submit',function(){$('#cartfield').value=JSON.stringify(cart);var b=$('button[type=submit]',form);b.disabled=true;b.textContent='Placing your order…'});
  draw();
 }
@@ -230,7 +234,7 @@ CHECKOUT = r"""{% extends "shop_base.html" %}{% set page = "checkout" %}{% block
 <div class="wrap"><div class="ohead"><h1>Checkout</h1><p>Fill this in, then you'll see the QR code to pay.</p></div>
 <div id="none" class="empty hidden" style="margin:20px 0 70px"><b>Your cart is empty</b><a class="btn" href="/shop" style="margin-top:14px">Choose merch</a></div>
 <div id="has" class="two">
-<form id="orderform" method="post" action="/shop/checkout" class="stack" data-fee="{{ shop.delivery.fee|int }}" autocomplete="on">
+<form id="orderform" method="post" action="/shop/checkout" class="stack" autocomplete="on">
  {% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
  <input type="hidden" name="ft" value="{{ ft }}"><input type="hidden" name="cart" id="cartfield">
  <div class="hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
@@ -241,9 +245,11 @@ CHECKOUT = r"""{% extends "shop_base.html" %}{% set page = "checkout" %}{% block
  <div class="panel"><h2>How do you want it?</h2><p class="hint">&nbsp;</p>
   <div class="choice">
    {% if shop.delivery.pickup %}<label><input type="radio" name="method" value="pickup" {% if f.get('method','pickup')=='pickup' or not shop.delivery.delivery %}checked{% endif %}><b>Pickup</b><small>{{ shop.delivery.pickup_note }}</small></label>{% endif %}
-   {% if shop.delivery.delivery %}<label><input type="radio" name="method" value="delivery" {% if f.get('method')=='delivery' or not shop.delivery.pickup %}checked{% endif %}><b>Delivery{% if shop.delivery.fee|int %} (+{{ shop.delivery.fee|int|peso }}){% endif %}</b><small>{{ shop.delivery.delivery_note }}</small></label>{% endif %}
+   {% if shop.delivery.delivery %}<label><input type="radio" name="method" value="delivery" {% if f.get('method')=='delivery' or not shop.delivery.pickup %}checked{% endif %}><b>Delivery</b><small>{{ shop.delivery.delivery_note }}{% if shop.shipping.free_over|int %} Free shipping on orders of {{ shop.shipping.free_over|int|peso }} or more.{% endif %}</small></label>{% endif %}
   </div>
-  <div id="addr" class="field hidden" style="margin-top:16px"><label for="a">Delivery address</label><textarea id="a" name="address" maxlength="300" autocomplete="street-address" placeholder="House no., street, barangay, city, province, ZIP">{{ f.get('address','') }}</textarea></div>
+  <div id="addr" class="hidden" style="margin-top:16px"><div class="field"><label for="prov">Province</label><select id="prov" name="province" autocomplete="address-level1"><option value="">Choose your province</option>{% for n, z in ship.provinces %}<option {{ 'selected' if f.get('province')==n }}>{{ n }}</option>{% endfor %}</select><small>Metro Manila is listed first. We use this to work out your shipping fee{% if shop.shipping.courier %} ({{ shop.shipping.courier }}){% endif %}.</small></div>
+  <div class="field"><label for="a">Street address</label><textarea id="a" name="address" maxlength="300" autocomplete="street-address" placeholder="House no., street, barangay, city, ZIP">{{ f.get('address','') }}</textarea></div></div>
+  <script id="ship" type="application/json">{{ ship|tojson }}</script>
   <div class="field" style="margin:16px 0 0"><label for="no">Note for us (optional)</label><textarea id="no" name="note" maxlength="300" style="min-height:64px">{{ f.get('note','') }}</textarea></div></div>
  <button class="btn block" type="submit"><i class="knob"></i>Place order and show payment QR</button>
  <p style="color:var(--dim);font-size:13.5px;margin:0">You'll pay in your own GCash or bank app. You won't be charged until you scan and send the payment yourself.</p>
@@ -274,7 +280,8 @@ ORDER = r"""{% extends "shop_base.html" %}{% set page = "order" %}{% block title
    <a class="btn ghost sm" href="/shop/img/qr?t={{ o.token }}&v={{ v }}" download="TDS-payment-qr.png">Save QR to my phone</a>{% else %}<p style="color:var(--dim)">The QR code isn't ready yet. Please message us and we'll send it.</p>{% endif %}
    <div class="amount">{{ o.total|peso }}</div>
    <div class="kv">{% if shop.payment.account_name %}<div><span>Account name</span><b>{{ shop.payment.account_name }}</b></div>{% endif %}{% if shop.payment.number %}<div><span>{{ shop.payment.method or 'Account' }} number</span><b>{{ shop.payment.number }}</b></div>{% endif %}<div><span>Order</span><b>{{ o.id }}</b></div></div>
-   {% if shop.payment.note %}<p style="color:var(--dim);margin:0">{{ shop.payment.note }}</p>{% endif %}</div></div>
+   {% if shop.payment.note %}<p style="color:var(--dim);margin:0">{{ shop.payment.note }}</p>{% endif %}
+   {% if has_qr2 %}<details class="more"><summary>Can't scan? Use the backup QR</summary><div class="qrbox"><img src="/shop/img/qr2?t={{ o.token }}&v={{ v }}" alt="Backup payment QR code"><a class="btn ghost sm" href="/shop/img/qr2?t={{ o.token }}&v={{ v }}" download="TDS-backup-qr.png">Save backup QR</a><p style="color:var(--dim);margin:0;font-size:14px">Send exactly {{ o.total|peso }} and keep the reference number.</p></div></details>{% endif %}</div></div>
 
  <div class="panel"><h2>2. Send us your reference number</h2><p class="hint">After paying, copy the <b>reference number</b> from your receipt and enter it below. We use it to find your payment.</p>
   {% if st=='payment_submitted' %}<div class="okbox">You sent reference <b>{{ o.payment.ref }}</b>. You can fix it below if it's wrong.</div>{% endif %}
@@ -330,6 +337,7 @@ details.prod{background:#fff;border:1px solid var(--line);border-radius:14px;mar
 details.prod summary::-webkit-details-marker{display:none}details.prod .body{padding:4px 22px 22px;border-top:1px solid var(--line)}
 details.prod summary img{width:44px;height:44px;border-radius:8px;object-fit:cover;background:var(--soft)}details.prod summary span.sp{flex:1}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+.rates{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px 12px;align-items:center}.rates b{font-size:14px}
 @media(max-width:900px){.orow{grid-template-columns:1fr 1fr}.orow.head{display:none}.cols{grid-template-columns:1fr}}
 </style>{% endblock %}
 {% block content %}
@@ -375,6 +383,7 @@ details.prod summary img{width:44px;height:44px;border-radius:8px;object-fit:cov
  <div class="field"><label>Short description (optional)</label><input type="text" name="description" maxlength="300" value="{{ p.description if p else '' }}"></div>
  <div class="split"><div class="field"><label>Options, like sizes (optional)</label><input type="text" name="options" maxlength="300" value="{{ p.options|join(', ') if p else '' }}" placeholder="S, M, L, XL"><p class="hint">Separate with commas. Buyers must pick one.</p></div>
  <div class="field"><label>Most one buyer can order</label><input type="number" name="max_qty" min="1" max="50" value="{{ p.max_qty if p else 10 }}"></div></div>
+ <div class="field"><label>Weight with packaging (grams, optional)</label><input type="number" name="weight" min="0" step="10" value="{{ p.weight if p and p.weight else '' }}" placeholder="Uses the default if empty"></div>
  {{ image_field('image', 'Photo', p.image if p else '', img_map, can_upload) }}
  <label class="check" style="margin-bottom:16px"><input type="checkbox" name="available" value="1" {% if not p or p.available %}checked{% endif %}><span>Available<small>Turn off to hide it without deleting.</small></span></label>
  <div class="actions"><button class="btn brass">{{ 'Save changes' if p else 'Add product' }}</button></div></form>{% endmacro %}
@@ -395,10 +404,16 @@ details.prod summary img{width:44px;height:44px;border-radius:8px;object-fit:cov
  <label class="check" style="margin-bottom:12px"><input type="checkbox" name="pickup" value="1" {{ 'checked' if s.delivery.pickup }}><span>Allow pickup</span></label>
  <div class="field"><label>What buyers see for pickup</label><input type="text" name="pickup_note" maxlength="200" value="{{ s.delivery.pickup_note }}"></div>
  <label class="check" style="margin-bottom:12px"><input type="checkbox" name="delivery" value="1" {{ 'checked' if s.delivery.delivery }}><span>Allow delivery</span></label>
- <div class="split"><div class="field"><label>Delivery fee (₱)</label><input type="number" name="fee" min="0" step="1" value="{{ s.delivery.fee|int }}"></div><div class="field"><label>What buyers see for delivery</label><input type="text" name="delivery_note" maxlength="200" value="{{ s.delivery.delivery_note }}"></div></div></section></div>
+ <div class="field"><label>What buyers see for delivery</label><input type="text" name="delivery_note" maxlength="200" value="{{ s.delivery.delivery_note }}"></div></section>
+<section class="sheet"><h2>Shipping fees</h2><p class="hint">Buyers pick their province and the fee is worked out for them, like on Shopee or Lazada. The shop can't read live courier prices, so copy yours from your courier's rate card or from what your Shopee/Lazada/TikTok Shop shows for your parcels, and update it when they change. Orders keep the fee they were quoted.</p>
+ <div class="split"><div class="field"><label>Courier name (shown to buyers)</label><input type="text" name="courier" maxlength="40" value="{{ s.shipping.courier }}"></div><div class="field"><label>Free shipping from (₱, 0 = never)</label><input type="number" name="free_over" min="0" step="1" value="{{ s.shipping.free_over|int }}"></div></div>
+ <div class="field"><label>Weight of one item when not set (grams)</label><input type="number" name="default_weight" min="50" step="10" value="{{ s.shipping.default_weight|int }}"><p class="hint">A tee is about 250–350 g, a CD about 100–150 g. You can set the weight on each product too.</p></div>
+ <div class="rates"><span class="lbl">Area</span><span class="lbl">Up to 1 kg (₱)</span><span class="lbl">Each extra kg (₱)</span>
+ {% for z, zn in zones %}<b>{{ zn }}</b><input type="number" name="base_{{ z }}" min="0" step="1" value="{{ s.shipping.rates[z].base|int }}" aria-label="{{ zn }} up to 1 kg"><input type="number" name="extra_{{ z }}" min="0" step="1" value="{{ s.shipping.rates[z].extra|int }}" aria-label="{{ zn }} each extra kg">{% endfor %}</div></section></div>
 <div style="display:grid;gap:20px">
 <section class="sheet"><h2>Payment</h2><p class="hint">Buyers scan this QR in their own GCash or bank app. No card details ever touch this website.</p>
  {{ image_field('qr', 'Payment QR code', s.payment.qr, img_map, can_upload) }}
+ {{ image_field('qr2', 'Backup QR code (optional)', s.payment.qr2, img_map, can_upload) }}
  <div class="split"><div class="field"><label>Main app or bank</label><input type="text" name="pay_method" maxlength="30" value="{{ s.payment.method }}"></div><div class="field"><label>Account name</label><input type="text" name="account_name" maxlength="60" value="{{ s.payment.account_name }}"></div></div>
  <div class="field"><label>Number to show (optional)</label><input type="text" name="number" maxlength="40" value="{{ s.payment.number }}"></div>
  <div class="field"><label>Extra note (optional)</label><input type="text" name="pay_note" maxlength="200" value="{{ s.payment.note }}" placeholder="e.g. Please send the exact amount."></div></section>
@@ -447,6 +462,8 @@ ADMIN_ORDER = r"""{% extends "base.html" %}
  {% if o.delivery.method=='delivery' %}<div><span>Delivery fee</span><b>{{ peso(o.fee) }}</b></div>{% endif %}<div><span><b>Total</b></span><b>{{ peso(o.total) }}</b></div></div></section>
 <section class="sheet"><h2>Buyer</h2><p class="hint">&nbsp;</p><div class="kv"><div><span>Name</span><b>{{ o.buyer.name }}</b></div><div><span>Email</span><b>{{ o.buyer.email }}</b></div><div><span>Mobile</span><b>{{ o.buyer.phone }}</b></div>
  <div><span>{{ 'Deliver to' if o.delivery.method=='delivery' else 'Pickup' }}</span><b>{{ o.delivery.address or 'In person' }}</b></div>{% if o.delivery.note %}<div><span>Their note</span><b>{{ o.delivery.note }}</b></div>{% endif %}</div></section>
+{% if o.delivery.method=='delivery' and o.status in ['awaiting_payment','payment_submitted'] %}<section class="sheet"><h2>Shipping fee</h2><p class="hint">Quoted {{ peso(o.fee) }} for {{ o.delivery.province }} ({{ (o.delivery.weight or 0) }} g). If the courier charges differently, change it before confirming payment.</p>
+ <form method="post" action="/admin/shop/order/{{ o.id }}/do">{{ csrf_field() }}<input type="hidden" name="act" value="fee"><div class="field"><input type="number" name="fee" min="0" step="1" value="{{ o.fee }}"></div><div class="actions"><button class="btn ghost sm">Change fee</button></div></form></section>{% endif %}
 <section class="sheet"><h2>Seller &amp; link</h2><p class="hint">Sold by <b>{{ o.seller.name or 'no seller link' }}</b>. Change it if the buyer was credited wrongly.</p>
  <form method="post" action="/admin/shop/order/{{ o.id }}/do">{{ csrf_field() }}<input type="hidden" name="act" value="seller"><div class="field"><select name="seller"><option value="">No seller</option>{% for x in sellers %}<option value="{{ x.code }}" {{ 'selected' if o.seller.code==x.code }}>{{ x.name }}</option>{% endfor %}</select></div><div class="actions"><button class="btn ghost sm">Change seller</button></div></form>
  <div class="field" style="margin-top:18px"><label>Buyer's private order link</label><input type="text" readonly value="{{ link }}" onfocus="this.select()"></div>
