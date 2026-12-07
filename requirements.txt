@@ -1,6 +1,6 @@
 discord.py
 Flask
 gspread
+pillow
 requests
-Pillow
-tzdata
+waitress
